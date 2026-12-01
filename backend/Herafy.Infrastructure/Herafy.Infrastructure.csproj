@@ -1,0 +1,59 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="obj\Debug\net10.0\.NETCoreApp,Version=v10.0.AssemblyAttributes.cs" />
+    <Compile Include="obj\Debug\net10.0\Herafy.Infrastructure.AssemblyInfo.cs" />
+    <Compile Include="obj\Debug\net10.0\Herafy.Infrastructure.GlobalUsings.g.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="bin\Debug\net10.0\Herafy.Infrastructure.deps.json" />
+    <Content Include="obj\Debug\net10.0\Herafy.Infrastructure.csproj.FileListAbsolute.txt" />
+    <Content Include="obj\Herafy.Infrastructure.csproj.nuget.dgspec.json" />
+    <Content Include="obj\project.assets.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Herafy.Application\Herafy.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="Identity\" />
+    <Folder Include="Persistence\Configurations\" />
+    <Folder Include="Services\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="bin\Debug\net10.0\Herafy.Application.dll" />
+    <None Include="bin\Debug\net10.0\Herafy.Application.pdb" />
+    <None Include="bin\Debug\net10.0\Herafy.Domain.dll" />
+    <None Include="bin\Debug\net10.0\Herafy.Domain.pdb" />
+    <None Include="bin\Debug\net10.0\Herafy.Infrastructure.dll" />
+    <None Include="bin\Debug\net10.0\Herafy.Infrastructure.pdb" />
+    <None Include="obj\Debug\net10.0\Herafy.I.DF360BC2.Up2Date" />
+    <None Include="obj\Debug\net10.0\Herafy.Infrastructure.AssemblyInfoInputs.cache" />
+    <None Include="obj\Debug\net10.0\Herafy.Infrastructure.assets.cache" />
+    <None Include="obj\Debug\net10.0\Herafy.Infrastructure.csproj.AssemblyReference.cache" />
+    <None Include="obj\Debug\net10.0\Herafy.Infrastructure.csproj.CoreCompileInputs.cache" />
+    <None Include="obj\Debug\net10.0\Herafy.Infrastructure.dll" />
+    <None Include="obj\Debug\net10.0\Herafy.Infrastructure.GeneratedMSBuildEditorConfig.editorconfig" />
+    <None Include="obj\Debug\net10.0\Herafy.Infrastructure.pdb" />
+    <None Include="obj\Debug\net10.0\refint\Herafy.Infrastructure.dll" />
+    <None Include="obj\Debug\net10.0\ref\Herafy.Infrastructure.dll" />
+    <None Include="obj\Herafy.Infrastructure.csproj.nuget.g.props" />
+    <None Include="obj\Herafy.Infrastructure.csproj.nuget.g.targets" />
+    <None Include="obj\project.nuget.cache" />
+  </ItemGroup>
+
+</Project>

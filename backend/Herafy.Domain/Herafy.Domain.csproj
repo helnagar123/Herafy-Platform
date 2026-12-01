@@ -1,0 +1,55 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="obj\Debug\net10.0\.NETCoreApp,Version=v10.0.AssemblyAttributes.cs" />
+    <Compile Include="obj\Debug\net10.0\Herafy.Domain.AssemblyInfo.cs" />
+    <Compile Include="obj\Debug\net10.0\Herafy.Domain.GlobalUsings.g.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="bin\Debug\net10.0\Herafy.Domain.deps.json" />
+    <Content Include="obj\Debug\net10.0\Herafy.Domain.csproj.FileListAbsolute.txt" />
+    <Content Include="obj\Herafy.Domain.csproj.nuget.dgspec.json" />
+    <Content Include="obj\project.assets.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Identity.Stores" Version="10.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="Entities\Apartments\" />
+    <Folder Include="Entities\Auth\" />
+    <Folder Include="Entities\Bookings\" />
+    <Folder Include="Entities\Catalog\" />
+    <Folder Include="Entities\Estimations\" />
+    <Folder Include="Entities\Notifications\" />
+    <Folder Include="Entities\Providers\" />
+    <Folder Include="Entities\Reports\" />
+    <Folder Include="Entities\Requests\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="bin\Debug\net10.0\Herafy.Domain.dll" />
+    <None Include="bin\Debug\net10.0\Herafy.Domain.pdb" />
+    <None Include="obj\Debug\net10.0\Herafy.Domain.AssemblyInfoInputs.cache" />
+    <None Include="obj\Debug\net10.0\Herafy.Domain.assets.cache" />
+    <None Include="obj\Debug\net10.0\Herafy.Domain.csproj.AssemblyReference.cache" />
+    <None Include="obj\Debug\net10.0\Herafy.Domain.csproj.CoreCompileInputs.cache" />
+    <None Include="obj\Debug\net10.0\Herafy.Domain.dll" />
+    <None Include="obj\Debug\net10.0\Herafy.Domain.GeneratedMSBuildEditorConfig.editorconfig" />
+    <None Include="obj\Debug\net10.0\Herafy.Domain.pdb" />
+    <None Include="obj\Debug\net10.0\refint\Herafy.Domain.dll" />
+    <None Include="obj\Debug\net10.0\ref\Herafy.Domain.dll" />
+    <None Include="obj\Herafy.Domain.csproj.nuget.g.props" />
+    <None Include="obj\Herafy.Domain.csproj.nuget.g.targets" />
+    <None Include="obj\project.nuget.cache" />
+  </ItemGroup>
+
+</Project>

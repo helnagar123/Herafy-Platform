@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Herafy.API/Herafy.API.csproj" />
+  <Project Path="Herafy.Application/Herafy.Application.csproj" Id="3e19d82f-bbf0-4a50-9afa-4fae5d2f59f4" />
+  <Project Path="Herafy.Domain/Herafy.Domain.csproj" Id="4fc659aa-fdc5-4527-b04b-75167eacce5d" />
+  <Project Path="Herafy.Infrastructure/Herafy.Infrastructure.csproj" Id="fe3701e0-f385-48e6-b688-d3428f2d5b9a" />
+</Solution>
