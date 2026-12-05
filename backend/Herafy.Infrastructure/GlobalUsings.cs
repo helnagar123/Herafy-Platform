@@ -1,0 +1,13 @@
+﻿global using Herafy.Domain.Entities.Apartments;
+global using Herafy.Domain.Entities.Auth;
+global using Herafy.Domain.Entities.Bookings;
+global using Herafy.Domain.Entities.Catalog;
+global using Herafy.Domain.Entities.Estimations;
+global using Herafy.Domain.Entities.Notifications;
+global using Herafy.Domain.Entities.Providers;
+global using Herafy.Domain.Entities.Reports;
+global using Herafy.Domain.Entities.Requests;
+global using Herafy.Domain.Enums;
+global using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+global using Microsoft.EntityFrameworkCore;
+global using Microsoft.EntityFrameworkCore.Metadata.Builders;
