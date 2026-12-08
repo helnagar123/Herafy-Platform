@@ -1,4 +1,4 @@
-
+using Herafy.API.Swagger;
 using Herafy.Infrastructure;
 
 namespace Herafy.API
@@ -15,7 +15,8 @@ namespace Herafy.API
 
             builder.Services.AddControllers();
             // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-            builder.Services.AddOpenApi();
+            builder.Services.AddOpenApi(options =>
+                options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
 
             var app = builder.Build();
 
