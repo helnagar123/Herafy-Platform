@@ -1,0 +1,7 @@
+namespace Herafy.Application.Common.Interfaces;
+
+public interface ISmsSender
+{
+    Task SendAsync(string phoneNumber, string message);
+}
+

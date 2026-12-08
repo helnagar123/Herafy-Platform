@@ -1,6 +1,29 @@
 @Herafy.API_HostAddress = http://localhost:5094
 
-GET {{Herafy.API_HostAddress}}/weatherforecast/
-Accept: application/json
+### Register Client
+POST {{Herafy.API_HostAddress}}/api/auth/register
+Content-Type: application/json
 
-###
+{
+  "fullName": "Ahmed Hassan",
+  "phoneNumber": "01012345678",
+  "password": "Password123",
+  "role": "Client"
+}
+
+### Verify OTP
+POST {{Herafy.API_HostAddress}}/api/auth/verify-otp
+Content-Type: application/json
+
+{
+  "phoneNumber": "01012345678",
+  "code": "000000"
+}
+
+### Resend OTP
+POST {{Herafy.API_HostAddress}}/api/auth/resend-otp
+Content-Type: application/json
+
+{
+  "phoneNumber": "01012345678"
+}
