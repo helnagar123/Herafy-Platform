@@ -1,7 +1,6 @@
+using Herafy.Infrastructure.Identity;
 using Herafy.Infrastructure.Persistence;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 
 namespace Herafy.Infrastructure;
 
@@ -18,9 +17,78 @@ public static class DependencyInjection
             options.UseSqlServer(connectionString));
 
         // Roles live in AspNetRoles / AspNetUserRoles (no Role column on ApplicationUser)
-        services.AddIdentityCore<ApplicationUser>()
+        services.AddIdentityCore<ApplicationUser>(options =>
+        {
+            options.User.RequireUniqueEmail = true;
+
+            options.Password.RequiredLength = 8;
+            options.Password.RequireLowercase = true;
+            options.Password.RequireDigit = true;
+            options.Password.RequireUppercase = false;
+            options.Password.RequireNonAlphanumeric = false;
+        })
             .AddRoles<IdentityRole>()
             .AddEntityFrameworkStores<ApplicationDbContext>();
+
+        services.AddJwtAuthentication(configuration);
+        services.AddAuthorizationPolicies();
+
+        services.AddSingleton<IJwtTokenGenerator, JwtTokenGenerator>();
+        services.AddScoped<IAuthService, AuthService>();
+
+        return services;
+    }
+
+    private static IServiceCollection AddJwtAuthentication(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        var section = configuration.GetSection(JwtSettings.SectionName);
+        services.Configure<JwtSettings>(section);
+
+        var jwtSettings = section.Get<JwtSettings>()
+            ?? throw new InvalidOperationException($"Configuration section '{JwtSettings.SectionName}' was not found.");
+
+        if (string.IsNullOrWhiteSpace(jwtSettings.SecretKey) || jwtSettings.SecretKey.Length < 32)
+        {
+            throw new InvalidOperationException("JwtSettings:SecretKey must be at least 32 characters long.");
+        }
+
+        services
+            .AddAuthentication(options =>
+            {
+                options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+                options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+            })
+            .AddJwtBearer(options =>
+            {
+                options.MapInboundClaims = false;
+
+                options.TokenValidationParameters = new TokenValidationParameters
+                {
+                    ValidateIssuer = true,
+                    ValidIssuer = jwtSettings.Issuer,
+                    ValidateAudience = true,
+                    ValidAudience = jwtSettings.Audience,
+                    ValidateIssuerSigningKey = true,
+                    IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SecretKey)),
+                    ValidateLifetime = true,
+                    ClockSkew = TimeSpan.Zero,
+                    NameClaimType = JwtRegisteredClaimNames.Name,
+                    RoleClaimType = JwtTokenGenerator.RoleClaimType
+                };
+            });
+
+        return services;
+    }
+
+    private static IServiceCollection AddAuthorizationPolicies(this IServiceCollection services)
+    {
+        services.AddAuthorizationBuilder()
+            .AddPolicy(AuthorizationPolicies.AdminOnly, policy => policy.RequireRole(Roles.Admin))
+            .AddPolicy(AuthorizationPolicies.CustomerOnly, policy => policy.RequireRole(Roles.Customer))
+            .AddPolicy(AuthorizationPolicies.CraftsmanOnly, policy => policy.RequireRole(Roles.Craftsman))
+            .AddPolicy(AuthorizationPolicies.CustomerOrCraftsman, policy => policy.RequireRole(Roles.Customer, Roles.Craftsman));
 
         return services;
     }
