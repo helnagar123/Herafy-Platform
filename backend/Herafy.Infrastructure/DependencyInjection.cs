@@ -1,5 +1,7 @@
+using Herafy.Application.Modules.Auth;
 using Herafy.Infrastructure.Identity;
 using Herafy.Infrastructure.Persistence;
+using Herafy.Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 
 namespace Herafy.Infrastructure;
@@ -35,6 +37,28 @@ public static class DependencyInjection
 
         services.AddSingleton<IJwtTokenGenerator, JwtTokenGenerator>();
         services.AddScoped<IAuthService, AuthService>();
+
+        return services;
+    }
+
+    public static IServiceCollection AddRegistrationServices(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        services.Configure<OtpOptions>(configuration.GetSection(OtpOptions.SectionName));
+
+        var emailSection = configuration.GetSection(EmailSettings.SectionName);
+        services.Configure<EmailSettings>(emailSection);
+
+        var emailSettings = emailSection.Get<EmailSettings>();
+        if (emailSettings is { IsConfigured: true })
+            services.AddScoped<IEmailSender, SmtpEmailSender>();
+        else
+            services.AddScoped<IEmailSender, ConsoleEmailSender>();
+
+        services.AddScoped<ISmsSender, ConsoleSmsSender>();
+        services.AddScoped<IOtpService, OtpService>();
+        services.AddScoped<IRegistrationService, RegistrationService>();
 
         return services;
     }
