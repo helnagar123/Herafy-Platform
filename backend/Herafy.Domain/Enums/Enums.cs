@@ -2,6 +2,8 @@
 
 public enum ProviderType { Craftsman = 1, Company }
 
+public enum OtpPurpose { Registration = 1, PasswordReset }
+
 public enum VerificationStatus { NotSubmitted = 1, Pending, Approved, Rejected }
 
 public enum ServiceApprovalStatus { Pending = 1, Approved, Rejected }

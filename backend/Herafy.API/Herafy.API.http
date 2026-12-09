@@ -1,6 +1,51 @@
 @Herafy.API_HostAddress = http://localhost:5094
 
-GET {{Herafy.API_HostAddress}}/weatherforecast/
-Accept: application/json
+### Register Customer
+POST {{Herafy.API_HostAddress}}/api/auth/register
+Content-Type: application/json
 
-###
+{
+  "fullName": "Ahmed Hassan",
+  "email": "ahmed.customer@example.com",
+  "phoneNumber": "01012345678",
+  "password": "Password123",
+  "role": "Customer"
+}
+
+### Register Craftsman
+POST {{Herafy.API_HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Mohamed Ali",
+  "email": "mohamed.craftsman@example.com",
+  "phoneNumber": "01112345678",
+  "password": "Password123",
+  "role": "Craftsman"
+}
+
+### Confirm Email
+POST {{Herafy.API_HostAddress}}/api/auth/confirm-email
+Content-Type: application/json
+
+{
+  "email": "ahmed.customer@example.com",
+  "code": "000000"
+}
+
+### Resend Confirmation
+POST {{Herafy.API_HostAddress}}/api/auth/resend-confirmation
+Content-Type: application/json
+
+{
+  "email": "ahmed.customer@example.com"
+}
+
+### Login
+POST {{Herafy.API_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "ahmed.customer@example.com",
+  "password": "Password123"
+}
