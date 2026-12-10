@@ -10,7 +10,7 @@ public class SmtpEmailSender(
 {
     private readonly EmailSettings _settings = emailSettings.Value;
 
-    public async Task SendAsync(string toEmail, string subject, string body)
+    public async Task SendAsync(string toEmail, string subject, string body, string? plainTextBody = null)
     {
         var fromAddress = string.IsNullOrWhiteSpace(_settings.FromEmail)
             ? _settings.Username
@@ -23,7 +23,7 @@ public class SmtpEmailSender(
             SubjectEncoding = Encoding.UTF8,
             Body = body,
             BodyEncoding = Encoding.UTF8,
-            IsBodyHtml = false
+            IsBodyHtml = true
         };
         message.To.Add(new MailAddress(toEmail));
 

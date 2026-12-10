@@ -1,3 +1,4 @@
+using Herafy.Application.Common.Templates;
 using Herafy.Domain.Enums;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -11,8 +12,6 @@ public class RegistrationService(
     IEmailSender emailSender,
     IOptions<OtpOptions> otpOptions) : IRegistrationService
 {
-    private const string ConfirmationEmailSubject = "كود تأكيد البريد الإلكتروني - هيرافي";
-
     private readonly OtpOptions _otpOptions = otpOptions.Value;
 
     public async Task<RegistrationResult> RegisterAsync(RegisterDto dto)
@@ -181,13 +180,14 @@ public class RegistrationService(
 
     private Task SendConfirmationEmailAsync(string fullName, string toEmail, string code)
     {
-        var body =
-            $"أهلاً {fullName}،\n\n" +
-            $"كود تأكيد البريد الإلكتروني الخاص بحسابك في هيرافي هو: {code}\n" +
-            $"هذا الكود صالح لمدة {_otpOptions.ExpiryMinutes} دقائق.\n\n" +
-            "إذا لم تقم بإنشاء حساب، يمكنك تجاهل هذه الرسالة.";
+        var htmlBody = EmailTemplates.BuildEmailConfirmationOtpHtml(fullName, code, _otpOptions.ExpiryMinutes);
+        var plainTextBody = EmailTemplates.BuildEmailConfirmationOtpPlainText(code, _otpOptions.ExpiryMinutes);
 
-        return emailSender.SendAsync(toEmail, ConfirmationEmailSubject, body);
+        return emailSender.SendAsync(
+            toEmail,
+            EmailTemplates.EmailConfirmationSubject,
+            htmlBody,
+            plainTextBody);
     }
 
     private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
