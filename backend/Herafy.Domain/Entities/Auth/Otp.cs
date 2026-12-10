@@ -4,7 +4,7 @@ public class Otp
 {
     public int Id { get; set; }
     public string UserId { get; set; } = string.Empty;
-    public string PhoneNumber { get; set; } = string.Empty;
+    public string Destination { get; set; } = string.Empty;
     public string CodeHash { get; set; } = string.Empty;
     public OtpPurpose Purpose { get; set; }
     public DateTime ExpiresAt { get; set; }

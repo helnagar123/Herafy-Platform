@@ -9,9 +9,9 @@ public class OtpConfiguration : IEntityTypeConfiguration<Otp>
         builder.Property(o => o.UserId)
             .IsRequired();
 
-        builder.Property(o => o.PhoneNumber)
+        builder.Property(o => o.Destination)
             .IsRequired()
-            .HasMaxLength(20);
+            .HasMaxLength(256);
 
         builder.Property(o => o.CodeHash)
             .IsRequired()
@@ -35,8 +35,7 @@ public class OtpConfiguration : IEntityTypeConfiguration<Otp>
             .HasForeignKey(o => o.UserId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        builder.HasIndex(o => new { o.PhoneNumber, o.Purpose });
+        builder.HasIndex(o => new { o.Destination, o.Purpose });
         builder.HasIndex(o => o.UserId);
     }
 }
-

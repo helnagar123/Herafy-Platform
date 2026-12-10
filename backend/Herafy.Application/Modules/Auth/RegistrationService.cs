@@ -1,35 +1,52 @@
-using Herafy.Application.Modules.Auth.Dtos;
-using Herafy.Domain.Constants;
-using Herafy.Domain.Entities.Auth;
 using Herafy.Domain.Enums;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Herafy.Application.Modules.Auth;
 
 public class RegistrationService(
     UserManager<ApplicationUser> userManager,
-    IOtpService otpService) : IRegistrationService
+    IOtpService otpService,
+    IEmailSender emailSender,
+    IOptions<OtpOptions> otpOptions) : IRegistrationService
 {
+    private const string ConfirmationEmailSubject = "كود تأكيد البريد الإلكتروني - هيرافي";
+
+    private readonly OtpOptions _otpOptions = otpOptions.Value;
+
     public async Task<RegistrationResult> RegisterAsync(RegisterDto dto)
     {
+        var normalizedEmail = NormalizeEmail(dto.Email);
+
         if (!PhoneNumberHelper.TryNormalize(dto.PhoneNumber, out var normalizedPhone))
             return new RegistrationResult(RegistrationStatus.InvalidPhone);
 
-        if (dto.Role is not (AppRoles.Client or AppRoles.Provider))
+        if (dto.Role is not (Roles.Customer or Roles.Craftsman))
             return new RegistrationResult(RegistrationStatus.InvalidRole);
 
-        var existingUser = await userManager.Users
+        var emailUser = await userManager.FindByEmailAsync(normalizedEmail);
+        if (emailUser is not null && emailUser.EmailConfirmed)
+            return new RegistrationResult(RegistrationStatus.EmailAlreadyExists);
+
+        var phoneUser = await userManager.Users
             .FirstOrDefaultAsync(u => u.PhoneNumber == normalizedPhone);
+        if (phoneUser is not null && phoneUser.EmailConfirmed)
+            return new RegistrationResult(RegistrationStatus.PhoneAlreadyExists);
 
-        if (existingUser is not null)
+        // Replace unconfirmed accounts conflicting on email or phone once their cooldown passes.
+        var conflictingUsers = new[] { emailUser, phoneUser }
+            .Where(u => u is not null)
+            .DistinctBy(u => u!.Id)
+            .Cast<ApplicationUser>()
+            .ToList();
+
+        foreach (var conflictingUser in conflictingUsers)
         {
-            if (existingUser.PhoneNumberConfirmed)
-                return new RegistrationResult(RegistrationStatus.AlreadyConfirmed);
-
+            var destination = conflictingUser.Email ?? normalizedEmail;
             var remainingSeconds = await otpService.GetCooldownRemainingSecondsAsync(
-                normalizedPhone,
-                OtpPurpose.Registration);
+                destination,
+                OtpPurpose.EmailConfirmation);
 
             if (remainingSeconds > 0)
             {
@@ -37,10 +54,13 @@ public class RegistrationService(
                     RegistrationStatus.CooldownActive,
                     RetryAfterSeconds: remainingSeconds);
             }
+        }
 
-            // Remove unconfirmed user's OTP rows first because Otp -> User uses Restrict delete behavior.
-            await otpService.DeleteByUserIdAsync(existingUser.Id);
-            var deleteResult = await userManager.DeleteAsync(existingUser);
+        foreach (var conflictingUser in conflictingUsers)
+        {
+            // Remove OTP rows first because Otp -> User uses Restrict delete behavior.
+            await otpService.DeleteByUserIdAsync(conflictingUser.Id);
+            var deleteResult = await userManager.DeleteAsync(conflictingUser);
             if (!deleteResult.Succeeded)
             {
                 return new RegistrationResult(
@@ -52,7 +72,9 @@ public class RegistrationService(
         var user = new ApplicationUser
         {
             FullName = dto.FullName.Trim(),
-            UserName = normalizedPhone,
+            UserName = normalizedEmail,
+            Email = normalizedEmail,
+            EmailConfirmed = false,
             PhoneNumber = normalizedPhone,
             PhoneNumberConfirmed = false,
             CreatedAt = DateTime.UtcNow
@@ -75,85 +97,98 @@ public class RegistrationService(
                 Errors: roleResult.Errors);
         }
 
-        await otpService.SendAsync(user.Id, normalizedPhone, OtpPurpose.Registration);
+        var issueResult = await otpService.IssueAsync(
+            user.Id,
+            normalizedEmail,
+            OtpPurpose.EmailConfirmation);
+
+        await SendConfirmationEmailAsync(user.FullName, normalizedEmail, issueResult.Code!);
 
         return new RegistrationResult(
             RegistrationStatus.Success,
             new RegisterResponseDto(
-                "Registration successful. Please verify your phone number with the OTP sent.",
-                normalizedPhone));
+                "Registration successful. Please confirm your email with the verification code sent.",
+                normalizedEmail));
     }
 
-    public async Task<VerifyRegistrationResult> VerifyAsync(VerifyOtpDto dto)
+    public async Task<ConfirmEmailResult> ConfirmEmailAsync(ConfirmEmailDto dto)
     {
-        if (!PhoneNumberHelper.TryNormalize(dto.PhoneNumber, out var normalizedPhone))
-            return new VerifyRegistrationResult(VerifyRegistrationStatus.InvalidPhone);
+        var normalizedEmail = NormalizeEmail(dto.Email);
+        var user = await userManager.FindByEmailAsync(normalizedEmail);
 
-        var user = await userManager.Users
-            .FirstOrDefaultAsync(u => u.PhoneNumber == normalizedPhone);
-
-        if (user is null || user.PhoneNumberConfirmed)
-            return new VerifyRegistrationResult(VerifyRegistrationStatus.InvalidOrExpired);
+        if (user is null || user.EmailConfirmed)
+            return new ConfirmEmailResult(ConfirmEmailStatus.InvalidOrExpired);
 
         var otpStatus = await otpService.VerifyAsync(
-            normalizedPhone,
+            normalizedEmail,
             dto.Code,
-            OtpPurpose.Registration);
+            OtpPurpose.EmailConfirmation);
 
         switch (otpStatus)
         {
             case OtpVerifyStatus.TooManyAttempts:
-                return new VerifyRegistrationResult(VerifyRegistrationStatus.TooManyAttempts);
+                return new ConfirmEmailResult(ConfirmEmailStatus.TooManyAttempts);
 
             case OtpVerifyStatus.Invalid:
             case OtpVerifyStatus.Expired:
-                return new VerifyRegistrationResult(VerifyRegistrationStatus.InvalidOrExpired);
+                return new ConfirmEmailResult(ConfirmEmailStatus.InvalidOrExpired);
 
             case OtpVerifyStatus.Success:
-                user.PhoneNumberConfirmed = true;
+                user.EmailConfirmed = true;
                 var updateResult = await userManager.UpdateAsync(user);
                 if (!updateResult.Succeeded)
                 {
-                    return new VerifyRegistrationResult(
-                        VerifyRegistrationStatus.IdentityFailed,
+                    return new ConfirmEmailResult(
+                        ConfirmEmailStatus.IdentityFailed,
                         Errors: updateResult.Errors);
                 }
 
-                return new VerifyRegistrationResult(
-                    VerifyRegistrationStatus.Success,
-                    new VerifyOtpResponseDto("Phone number verified successfully."));
+                return new ConfirmEmailResult(
+                    ConfirmEmailStatus.Success,
+                    new ConfirmEmailResponseDto("Email confirmed successfully."));
 
             default:
-                return new VerifyRegistrationResult(VerifyRegistrationStatus.InvalidOrExpired);
+                return new ConfirmEmailResult(ConfirmEmailStatus.InvalidOrExpired);
         }
     }
 
-    public async Task<ResendRegistrationResult> ResendAsync(ResendOtpDto dto)
+    public async Task<ResendConfirmationResult> ResendConfirmationAsync(ResendConfirmationDto dto)
     {
-        if (!PhoneNumberHelper.TryNormalize(dto.PhoneNumber, out var normalizedPhone))
-            return new ResendRegistrationResult(ResendRegistrationStatus.InvalidPhone);
+        var normalizedEmail = NormalizeEmail(dto.Email);
+        var user = await userManager.FindByEmailAsync(normalizedEmail);
 
-        var user = await userManager.Users
-            .FirstOrDefaultAsync(u => u.PhoneNumber == normalizedPhone);
+        if (user is null || user.EmailConfirmed)
+            return new ResendConfirmationResult(ResendConfirmationStatus.NoPendingAccount);
 
-        if (user is null || user.PhoneNumberConfirmed)
-            return new ResendRegistrationResult(ResendRegistrationStatus.NoPendingAccount);
-
-        var sendResult = await otpService.SendAsync(
+        var issueResult = await otpService.IssueAsync(
             user.Id,
-            normalizedPhone,
-            OtpPurpose.Registration);
+            normalizedEmail,
+            OtpPurpose.EmailConfirmation);
 
-        if (sendResult.Status == OtpSendStatus.TooSoon)
+        if (issueResult.Status == OtpIssueStatus.TooSoon)
         {
-            return new ResendRegistrationResult(
-                ResendRegistrationStatus.CooldownActive,
-                RetryAfterSeconds: sendResult.RetryAfterSeconds);
+            return new ResendConfirmationResult(
+                ResendConfirmationStatus.CooldownActive,
+                RetryAfterSeconds: issueResult.RetryAfterSeconds);
         }
 
-        return new ResendRegistrationResult(
-            ResendRegistrationStatus.Success,
-            new ResendOtpResponseDto("Verification code sent.", normalizedPhone));
-    }
-}
+        await SendConfirmationEmailAsync(user.FullName, normalizedEmail, issueResult.Code!);
 
+        return new ResendConfirmationResult(
+            ResendConfirmationStatus.Success,
+            new ResendConfirmationResponseDto("Confirmation code sent.", normalizedEmail));
+    }
+
+    private Task SendConfirmationEmailAsync(string fullName, string toEmail, string code)
+    {
+        var body =
+            $"أهلاً {fullName}،\n\n" +
+            $"كود تأكيد البريد الإلكتروني الخاص بحسابك في هيرافي هو: {code}\n" +
+            $"هذا الكود صالح لمدة {_otpOptions.ExpiryMinutes} دقائق.\n\n" +
+            "إذا لم تقم بإنشاء حساب، يمكنك تجاهل هذه الرسالة.";
+
+        return emailSender.SendAsync(toEmail, ConfirmationEmailSubject, body);
+    }
+
+    private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
+}

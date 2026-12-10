@@ -1,8 +1,7 @@
-namespace Herafy.Application.Modules.Auth.Dtos;
+namespace Herafy.Application.Modules.Auth.DTOs;
 
-public record RegisterResponseDto(string Message, string PhoneNumber);
+public record RegisterResponseDto(string Message, string Email);
 
-public record VerifyOtpResponseDto(string Message);
+public record ConfirmEmailResponseDto(string Message);
 
-public record ResendOtpResponseDto(string Message, string PhoneNumber);
-
+public record ResendConfirmationResponseDto(string Message, string Email);

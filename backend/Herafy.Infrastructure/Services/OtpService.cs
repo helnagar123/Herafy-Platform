@@ -1,31 +1,25 @@
 using System.Security.Cryptography;
-using Herafy.Application.Common.Interfaces;
 using Herafy.Application.Modules.Auth;
 using Herafy.Infrastructure.Persistence;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Options;
 
 namespace Herafy.Infrastructure.Services;
 
 public class OtpService(
     ApplicationDbContext dbContext,
     IPasswordHasher<ApplicationUser> passwordHasher,
-    ISmsSender smsSender,
     IOptions<OtpOptions> otpOptions) : IOtpService
 {
-    private const string OtpMessageTemplate = "Herafy verification code: {0} (valid for {1} minutes)";
-
     private readonly OtpOptions _options = otpOptions.Value;
 
-    public async Task<OtpSendResult> SendAsync(string userId, string phoneNumber, OtpPurpose purpose)
+    public async Task<OtpIssueResult> IssueAsync(string userId, string destination, OtpPurpose purpose)
     {
         var now = DateTime.UtcNow;
-        var remainingSeconds = await GetCooldownRemainingAsync(phoneNumber, purpose, now);
+        var remainingSeconds = await GetCooldownRemainingAsync(destination, purpose, now);
         if (remainingSeconds > 0)
-            return new OtpSendResult(OtpSendStatus.TooSoon, remainingSeconds);
+            return new OtpIssueResult(OtpIssueStatus.TooSoon, RetryAfterSeconds: remainingSeconds);
 
         var activeOtps = await dbContext.Otps
-            .Where(o => o.PhoneNumber == phoneNumber && o.Purpose == purpose && o.UsedAt == null)
+            .Where(o => o.Destination == destination && o.Purpose == purpose && o.UsedAt == null)
             .ToListAsync();
 
         foreach (var activeOtp in activeOtps)
@@ -39,7 +33,7 @@ public class OtpService(
         var otp = new Otp
         {
             UserId = userId,
-            PhoneNumber = phoneNumber,
+            Destination = destination,
             CodeHash = codeHash,
             Purpose = purpose,
             ExpiresAt = now.AddMinutes(_options.ExpiryMinutes),
@@ -50,16 +44,13 @@ public class OtpService(
         dbContext.Otps.Add(otp);
         await dbContext.SaveChangesAsync();
 
-        var message = string.Format(OtpMessageTemplate, code, _options.ExpiryMinutes);
-        await smsSender.SendAsync(phoneNumber, message);
-
-        return new OtpSendResult(OtpSendStatus.Sent);
+        return new OtpIssueResult(OtpIssueStatus.Issued, Code: code);
     }
 
-    public async Task<OtpVerifyStatus> VerifyAsync(string phoneNumber, string code, OtpPurpose purpose)
+    public async Task<OtpVerifyStatus> VerifyAsync(string destination, string code, OtpPurpose purpose)
     {
         var otp = await dbContext.Otps
-            .Where(o => o.PhoneNumber == phoneNumber && o.Purpose == purpose && o.UsedAt == null)
+            .Where(o => o.Destination == destination && o.Purpose == purpose && o.UsedAt == null)
             .OrderByDescending(o => o.CreatedAt)
             .ThenByDescending(o => o.Id)
             .FirstOrDefaultAsync();
@@ -91,8 +82,8 @@ public class OtpService(
         return OtpVerifyStatus.Success;
     }
 
-    public Task<int> GetCooldownRemainingSecondsAsync(string phoneNumber, OtpPurpose purpose)
-        => GetCooldownRemainingAsync(phoneNumber, purpose, DateTime.UtcNow);
+    public Task<int> GetCooldownRemainingSecondsAsync(string destination, OtpPurpose purpose)
+        => GetCooldownRemainingAsync(destination, purpose, DateTime.UtcNow);
 
     public async Task DeleteByUserIdAsync(string userId)
     {
@@ -107,10 +98,10 @@ public class OtpService(
         await dbContext.SaveChangesAsync();
     }
 
-    private async Task<int> GetCooldownRemainingAsync(string phoneNumber, OtpPurpose purpose, DateTime now)
+    private async Task<int> GetCooldownRemainingAsync(string destination, OtpPurpose purpose, DateTime now)
     {
         var latestCreatedAt = await dbContext.Otps
-            .Where(o => o.PhoneNumber == phoneNumber && o.Purpose == purpose)
+            .Where(o => o.Destination == destination && o.Purpose == purpose)
             .OrderByDescending(o => o.CreatedAt)
             .ThenByDescending(o => o.Id)
             .Select(o => (DateTime?)o.CreatedAt)
@@ -126,4 +117,3 @@ public class OtpService(
         return Math.Max(1, (int)Math.Ceiling(_options.ResendCooldownSeconds - elapsedSeconds));
     }
 }
-
