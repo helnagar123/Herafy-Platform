@@ -3,6 +3,7 @@ namespace Herafy.Infrastructure.Persistence;
 public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
     : IdentityDbContext<ApplicationUser>(options)
 {
+    public DbSet<Otp> Otps => Set<Otp>();
     public DbSet<Location> Locations => Set<Location>();
     public DbSet<ProviderProfile> ProviderProfiles => Set<ProviderProfile>();
     public DbSet<ProviderServiceArea> ProviderServiceAreas => Set<ProviderServiceArea>();

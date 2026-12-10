@@ -27,6 +27,11 @@ public sealed class AuthService : IAuthService
             return Result<AuthResponse>.Failure(InvalidCredentialsMessage);
         }
 
+        if (!user.EmailConfirmed)
+        {
+            return Result<AuthResponse>.Failure("Email is not confirmed. Please confirm your email before logging in.");
+        }
+
         var roles = (await _userManager.GetRolesAsync(user)).ToList();
         var (token, expiresAt) = _jwtTokenGenerator.GenerateToken(user, roles);
 
