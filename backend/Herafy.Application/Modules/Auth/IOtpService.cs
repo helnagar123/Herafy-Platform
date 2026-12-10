@@ -2,13 +2,16 @@ using Herafy.Domain.Enums;
 
 namespace Herafy.Application.Modules.Auth;
 
-public enum OtpSendStatus
+public enum OtpIssueStatus
 {
-    Sent,
+    Issued,
     TooSoon
 }
 
-public record OtpSendResult(OtpSendStatus Status, int RetryAfterSeconds = 0);
+public record OtpIssueResult(
+    OtpIssueStatus Status,
+    string? Code = null,
+    int RetryAfterSeconds = 0);
 
 public enum OtpVerifyStatus
 {
@@ -20,9 +23,8 @@ public enum OtpVerifyStatus
 
 public interface IOtpService
 {
-    Task<OtpSendResult> SendAsync(string userId, string phoneNumber, OtpPurpose purpose);
-    Task<OtpVerifyStatus> VerifyAsync(string phoneNumber, string code, OtpPurpose purpose);
-    Task<int> GetCooldownRemainingSecondsAsync(string phoneNumber, OtpPurpose purpose);
+    Task<OtpIssueResult> IssueAsync(string userId, string destination, OtpPurpose purpose);
+    Task<OtpVerifyStatus> VerifyAsync(string destination, string code, OtpPurpose purpose);
+    Task<int> GetCooldownRemainingSecondsAsync(string destination, OtpPurpose purpose);
     Task DeleteByUserIdAsync(string userId);
 }
-

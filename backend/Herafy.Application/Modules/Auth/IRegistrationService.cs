@@ -1,4 +1,3 @@
-using Herafy.Application.Modules.Auth.Dtos;
 using Microsoft.AspNetCore.Identity;
 
 namespace Herafy.Application.Modules.Auth;
@@ -8,7 +7,8 @@ public enum RegistrationStatus
     Success,
     InvalidPhone,
     InvalidRole,
-    AlreadyConfirmed,
+    EmailAlreadyExists,
+    PhoneAlreadyExists,
     CooldownActive,
     IdentityFailed
 }
@@ -19,37 +19,34 @@ public record RegistrationResult(
     int RetryAfterSeconds = 0,
     IEnumerable<IdentityError>? Errors = null);
 
-public enum VerifyRegistrationStatus
+public enum ConfirmEmailStatus
 {
     Success,
-    InvalidPhone,
     InvalidOrExpired,
     TooManyAttempts,
     IdentityFailed
 }
 
-public record VerifyRegistrationResult(
-    VerifyRegistrationStatus Status,
-    VerifyOtpResponseDto? Response = null,
+public record ConfirmEmailResult(
+    ConfirmEmailStatus Status,
+    ConfirmEmailResponseDto? Response = null,
     IEnumerable<IdentityError>? Errors = null);
 
-public enum ResendRegistrationStatus
+public enum ResendConfirmationStatus
 {
     Success,
-    InvalidPhone,
     NoPendingAccount,
     CooldownActive
 }
 
-public record ResendRegistrationResult(
-    ResendRegistrationStatus Status,
-    ResendOtpResponseDto? Response = null,
+public record ResendConfirmationResult(
+    ResendConfirmationStatus Status,
+    ResendConfirmationResponseDto? Response = null,
     int RetryAfterSeconds = 0);
 
 public interface IRegistrationService
 {
     Task<RegistrationResult> RegisterAsync(RegisterDto dto);
-    Task<VerifyRegistrationResult> VerifyAsync(VerifyOtpDto dto);
-    Task<ResendRegistrationResult> ResendAsync(ResendOtpDto dto);
+    Task<ConfirmEmailResult> ConfirmEmailAsync(ConfirmEmailDto dto);
+    Task<ResendConfirmationResult> ResendConfirmationAsync(ResendConfirmationDto dto);
 }
-
