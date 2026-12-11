@@ -1,4 +1,6 @@
+
 using Herafy.Application.Modules.Auth;
+using Herafy.Application.Modules.Auth.Interfaces;
 using Herafy.Infrastructure.Identity;
 using Herafy.Infrastructure.Persistence;
 using Herafy.Infrastructure.Services;
@@ -59,6 +61,7 @@ public static class DependencyInjection
         services.AddScoped<ISmsSender, ConsoleSmsSender>();
         services.AddScoped<IOtpService, OtpService>();
         services.AddScoped<IRegistrationService, RegistrationService>();
+        services.AddScoped<IPasswordResetService, PasswordResetService>();
 
         return services;
     }
