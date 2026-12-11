@@ -1,3 +1,4 @@
+
 using System.Globalization;
 using System.Net;
 
@@ -6,6 +7,9 @@ namespace Herafy.Application.Common.Templates;
 public static class EmailTemplates
 {
     public const string EmailConfirmationSubject = "رمز التحقق لتأكيد حسابك | Harfy Verification Code";
+
+    // New: Password Reset Email Subject
+    public const string PasswordResetSubject = "رمز إعادة تعيين كلمة المرور | Harfy Password Reset";
 
     public static string BuildEmailConfirmationOtpHtml(string? recipientName, string code, int expiryMinutes)
     {
@@ -182,6 +186,114 @@ public static class EmailTemplates
 
     public static string BuildEmailConfirmationOtpPlainText(string code, int expiryMinutes)
         => $"OTP Code: {code} (valid for {FormatEnglishMinutes(expiryMinutes)})";
+
+    // New: Password Reset HTML Email
+    public static string BuildPasswordResetOtpHtml(
+        string? recipientName,
+        string code,
+        int expiryMinutes)
+    {
+        var safeCode = WebUtility.HtmlEncode(code?.Trim() ?? string.Empty);
+        var safeName = WebUtility.HtmlEncode(ExtractFirstName(recipientName));
+        var greeting = string.IsNullOrEmpty(safeName)
+            ? "أهلاً بك،"
+            : $"أهلاً {safeName}،";
+
+        var arabicDuration = WebUtility.HtmlEncode(FormatArabicMinutes(expiryMinutes));
+        var englishDuration = WebUtility.HtmlEncode(FormatEnglishMinutes(expiryMinutes));
+
+        return $"""
+            <!DOCTYPE html>
+            <html lang="ar" xmlns="http://www.w3.org/1999/xhtml">
+            <head>
+              <meta charset="UTF-8" />
+              <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+              <meta name="color-scheme" content="light" />
+              <title>{WebUtility.HtmlEncode(PasswordResetSubject)}</title>
+            </head>
+            <body style="margin:0; padding:0; background-color:#E5E0D8; font-family:'Segoe UI', Tahoma, Arial, sans-serif; color:#23272D;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; background-color:#E5E0D8; border-collapse:collapse;">
+                <tr>
+                  <td align="center" style="padding:28px 14px;">
+                    <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%; max-width:600px; background-color:#FAF8F5; border:1px solid #D5CEC2; border-radius:16px; border-collapse:separate; overflow:hidden;">
+                      <tr>
+                        <td style="background-color:#253E47; padding:24px; text-align:center; color:#FAF8F5;">
+                          <div style="font-size:22px; font-weight:700;">
+                            حِرفي | HARFY
+                          </div>
+                          <div style="font-size:11px; color:#B6C5CC; margin-top:5px;">
+                            منصة الصيانة والتشطيبات المنزلية
+                          </div>
+                        </td>
+                      </tr>
+
+                      <tr>
+                        <td style="height:3px; line-height:3px; font-size:0; background-color:#C47A4E;">&nbsp;</td>
+                      </tr>
+
+                      <tr>
+                        <td style="padding:32px; text-align:center;">
+                          <h2 style="font-size:22px; color:#23272D;">
+                            إعادة تعيين كلمة المرور
+                          </h2>
+
+                          <p dir="rtl" style="font-size:14px; color:#4A5058; line-height:1.8;">
+                            {greeting} تلقينا طلبًا لإعادة تعيين كلمة المرور لحسابك في منصة حِرفي.
+                          </p>
+
+                          <p dir="ltr" style="font-size:13px; color:#68707A;">
+                            Use the 6-digit code below to reset your password.
+                          </p>
+
+                          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="ltr" style="width:100%; margin:24px 0; background-color:#F1ECE3; border:1px solid #DDD4C5; border-radius:14px; border-collapse:separate;">
+                            <tr>
+                              <td align="center" style="padding:24px 20px;">
+                                <div style="font-size:11px; font-weight:700; color:#6D665C; letter-spacing:1.4px; margin-bottom:14px;">
+                                  PASSWORD RESET CODE
+                                </div>
+
+                                <div style="background-color:#FAF8F5; border:1px solid #D3C9B9; border-bottom:3px solid #C47A4E; border-radius:12px; padding:16px 20px;">
+                                  <span style="font-family:Consolas, monospace; font-size:34px; font-weight:800; letter-spacing:12px; color:#23272D;">
+                                    {safeCode}
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
+                          </table>
+
+                          <p dir="rtl" style="font-size:13px; color:#4A5058; line-height:1.7;">
+                            هذا الرمز صالح لمدة <strong>{arabicDuration}</strong> ويُستخدم لمرة واحدة فقط.
+                          </p>
+
+                          <p dir="ltr" style="font-size:12px; color:#68707A; line-height:1.6;">
+                            This code expires in <strong>{englishDuration}</strong> and can only be used once.
+                          </p>
+
+                          <p dir="rtl" style="font-size:12px; color:#5E5A54; line-height:1.7; margin-top:24px;">
+                            إذا لم تطلب إعادة تعيين كلمة المرور، يمكنك تجاهل هذه الرسالة بأمان.
+                          </p>
+
+                          <p dir="ltr" style="font-size:11px; color:#7A746C;">
+                            If you didn't request a password reset, you can safely ignore this email.
+                          </p>
+                        </td>
+                      </tr>
+                    </table>
+
+                    <p style="font-size:11px; color:#6E6961; margin-top:14px;">
+                      حِرفي • Harfy — Home Maintenance &amp; Renovation Platform
+                    </p>
+                  </td>
+                </tr>
+              </table>
+            </body>
+            </html>
+            """;
+    }
+
+    // New: Password Reset Plain Text Email
+    public static string BuildPasswordResetOtpPlainText(string code, int expiryMinutes)
+        => $"Password reset code: {code} (valid for {FormatEnglishMinutes(expiryMinutes)})";
 
     private static string ExtractFirstName(string? fullName)
     {
