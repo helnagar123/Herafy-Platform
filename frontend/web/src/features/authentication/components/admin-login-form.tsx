@@ -3,14 +3,15 @@
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ShieldCheck, UserCog } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { useForm } from "react-hook-form";
-import { FieldError } from "@/components/shared/field-error";
-import { FormAlert } from "@/components/shared/form-alert";
+import {
+  AnimatedSubmitButton,
+  type SubmitButtonState,
+} from "@/components/shared/animated-submit-button";
+import { EmailInput } from "@/components/shared/email-input";
 import { PasswordInput } from "@/components/shared/password-input";
-import { Button } from "@/components/ui/button";
 import { CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ROUTES } from "@/config/app.config";
 import { ApiClientError } from "@/types/api.types";
@@ -19,13 +20,20 @@ import {
   adminLoginSchema,
   type AdminLoginFormValues,
 } from "../schemas/auth.schemas";
-import { mapAuthErrorToAlert } from "../services/auth.error-mapper";
+import { translateBackendMessageToArabic } from "../services/auth.error-mapper";
+import {
+  notifyAuthError,
+  notifyFieldErrorsFromApi,
+  notifyValidationErrors,
+} from "../services/auth-toast";
+import { mapAuthResponseToUser } from "../services/auth.service";
 
 export function AdminLoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const adminLoginMutation = useAdminLoginMutation();
-  const [serverError, setServerError] = React.useState<unknown>(null);
+  const [submitState, setSubmitState] =
+    React.useState<SubmitButtonState>("idle");
 
   const redirectParam = searchParams.get("redirect");
 
@@ -37,7 +45,7 @@ export function AdminLoginForm() {
   } = useForm<AdminLoginFormValues>({
     resolver: zodResolver(adminLoginSchema),
     defaultValues: {
-      identifier: "",
+      email: "",
       password: "",
     },
   });
@@ -45,11 +53,17 @@ export function AdminLoginForm() {
   const isPending = isSubmitting || adminLoginMutation.isPending;
 
   const onSubmit = async (values: AdminLoginFormValues) => {
-    setServerError(null);
+    setSubmitState("loading");
     try {
-      const response = await adminLoginMutation.mutateAsync(values);
-      if (response.user.role !== "Administrator") {
-        setServerError(
+      const response = await adminLoginMutation.mutateAsync({
+        email: values.email.trim(),
+        password: values.password,
+      });
+      const user = mapAuthResponseToUser(response);
+
+      if (user.role !== "Administrator") {
+        setSubmitState("error");
+        notifyAuthError(
           new ApiClientError({
             message: "هذا الحساب لا يملك صلاحية الدخول إلى لوحة الإدارة.",
             status: 403,
@@ -59,90 +73,66 @@ export function AdminLoginForm() {
         return;
       }
 
+      setSubmitState("success");
       const safeRedirect =
         redirectParam && redirectParam.startsWith("/admin")
           ? redirectParam
           : ROUTES.ADMIN_DASHBOARD;
-      router.replace(safeRedirect);
+      setTimeout(() => {
+        router.replace(safeRedirect);
+      }, 280);
     } catch (error) {
+      setSubmitState("error");
       if (error instanceof ApiClientError && error.fieldErrors) {
         for (const [field, messages] of Object.entries(error.fieldErrors)) {
-          const msg = Array.isArray(messages) ? messages[0] : messages;
-          if (msg && (field === "identifier" || field === "password")) {
-            setError(field, { message: msg });
-          }
+          const rawMsg = Array.isArray(messages) ? messages[0] : messages;
+          const lower = field.toLowerCase();
+          if (!rawMsg) continue;
+          const msg = translateBackendMessageToArabic(
+            rawMsg,
+            "يرجى التحقق من القيمة المدخلة.",
+          );
+          if (lower === "email") setError("email", { message: msg });
+          else if (lower === "password") setError("password", { message: msg });
         }
       }
-      setServerError(error);
+      if (!notifyFieldErrorsFromApi(error)) {
+        notifyAuthError(error, {
+          onRetry: () => handleSubmit(onSubmit, notifyValidationErrors)(),
+        });
+      }
     }
   };
 
-  const mappedAlert = serverError ? mapAuthErrorToAlert(serverError) : null;
-
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-primary-light text-primary">
+      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-primary-light text-primary [.auth-scenic_&]:border [.auth-scenic_&]:border-white/25 [.auth-scenic_&]:bg-white/15 [.auth-scenic_&]:text-white">
         <ShieldCheck className="h-5 w-5" aria-hidden="true" />
       </div>
 
-      <CardHeader>
-        <CardTitle>تسجيل دخول الإدارة</CardTitle>
-        <CardDescription>
+      <CardHeader className="items-center text-center">
+        <CardTitle className="text-xl sm:text-2xl">تسجيل دخول الإدارة</CardTitle>
+        <CardDescription className="text-center">
           بوابة مخصصة لمديري منصة حرفي فقط. تُنشأ حسابات الإدارة عبر الإجراء المعتمد.
         </CardDescription>
       </CardHeader>
 
-      {mappedAlert && (
-        <FormAlert
-          variant={mappedAlert.variant}
-          icon={mappedAlert.icon}
-          title={mappedAlert.title}
-          description={mappedAlert.description}
-          actionLabel={
-            mappedAlert.actionType === "retry"
-              ? mappedAlert.actionLabel
-              : undefined
-          }
-          onAction={
-            mappedAlert.actionType === "retry"
-              ? () => handleSubmit(onSubmit)()
-              : undefined
-          }
-        />
-      )}
-
       <form
-        onSubmit={handleSubmit(onSubmit)}
+        onSubmit={handleSubmit(onSubmit, notifyValidationErrors)}
         noValidate
         className="flex flex-col gap-4"
       >
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="admin-identifier" required>
-            معرّف حساب الإدارة
+          <Label htmlFor="admin-email" required>
+            البريد الإلكتروني للإدارة
           </Label>
-          <div className="relative">
-            <UserCog
-              aria-hidden="true"
-              className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted"
-            />
-            <Input
-              id="admin-identifier"
-              autoComplete="username"
-              dir="ltr"
-              placeholder="admin@herafy.com"
-              disabled={isPending}
-              className="ps-10 text-right"
-              aria-required="true"
-              aria-invalid={Boolean(errors.identifier) || undefined}
-              aria-describedby={
-                errors.identifier ? "admin-identifier-error" : undefined
-              }
-              {...register("identifier")}
-            />
-          </div>
-          <FieldError
-            id="admin-identifier-error"
-            message={errors.identifier?.message}
+          <EmailInput
+            id="admin-email"
+            placeholder="admin@herafy.com"
+            disabled={isPending || submitState === "success"}
+            aria-required="true"
+            aria-invalid={Boolean(errors.email) || undefined}
+            {...register("email")}
           />
         </div>
 
@@ -154,28 +144,22 @@ export function AdminLoginForm() {
             id="admin-password"
             autoComplete="current-password"
             placeholder="••••••••••••"
-            disabled={isPending}
+            disabled={isPending || submitState === "success"}
             aria-required="true"
             aria-invalid={Boolean(errors.password) || undefined}
-            aria-describedby={
-              errors.password ? "admin-password-error" : undefined
-            }
             {...register("password")}
-          />
-          <FieldError
-            id="admin-password-error"
-            message={errors.password?.message}
           />
         </div>
 
-        <Button
-          type="submit"
+        <AnimatedSubmitButton
           size="lg"
-          loading={isPending}
+          submitState={isPending ? "loading" : submitState}
+          loadingLabel="جاري التحقق..."
+          successLabel="تم تسجيل الدخول"
           className="mt-1 w-full"
         >
           تسجيل الدخول إلى لوحة الإدارة
-        </Button>
+        </AnimatedSubmitButton>
       </form>
     </div>
   );

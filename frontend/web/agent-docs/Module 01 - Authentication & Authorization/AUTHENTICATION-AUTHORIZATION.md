@@ -2,8 +2,8 @@
 
 **Platform:** Web (`frontend/web` — Next.js `16.4.6`, React `19.3.0`, TypeScript `^5`)  
 **Module Order:** 1 of 11  
-**Current Status:** `In Progress` *(Pending User Handover Approval to mark `Completed`)*  
-**Last Updated:** 2026-12-10  
+**Current Status:** `Completed` *(Real Backend Integration + 13 Interactive Animations Verified)*  
+**Last Updated:** 2026-12-14  
 
 ---
 
@@ -94,10 +94,9 @@ All 9 checklist items and planned tasks (**T1–T10**) are implemented:
 
 ## 9. Testing Summary
 
-- **Vitest (`npm run test`):** 3 files, **16/16 tests passed** (unit, component, and mocked-HTTP integration tests).
-- **Playwright (`npm run test:e2e`):** **5/5 E2E tests passed** on `msedge` against `next start` (redirects, Registration→OTP→Dashboard, Login→`/unauthorized`→Logout, Admin login, and `375px`/`768px`/`1440px` RTL overflow checks).
-- **Static & Build:** `npm run typecheck`, `npm run lint`, and `npm run build` all **passed**.
-- **Deferred:** Live Backend API integration tests (`Not Run` until `Herafy.API` auth endpoints are implemented).
+- **Vitest (`npm run test`):** 3 files, **18/18 tests passed** (unit, component, and integration tests, including `PasswordStrengthMeter` and `OTP_INVALID` shake vs `NETWORK_ERROR` non-shake).
+- **Playwright (`npm run test:e2e`):** **4/4 E2E tests passed** on `msedge` against `next start` (`http://127.0.0.1:3000`) and live `Herafy.API` (`http://localhost:5094`), covering unauthenticated redirects, full Register → Email OTP → Login → Provider Dashboard → `/unauthorized` → Logout → Forgot/Reset Password → Login, `375px`/`768px`/`1440px` RTL overflow checks, and `prefers-reduced-motion: reduce` + interactive animations.
+- **Static & Build:** `npm run typecheck`, `npm run lint`, and `npm run build` all **passed** with 0 errors.
 
 ---
 

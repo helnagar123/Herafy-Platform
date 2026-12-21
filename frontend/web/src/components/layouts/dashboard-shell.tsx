@@ -154,12 +154,9 @@ export function DashboardShell({ role, children }: DashboardShellProps) {
           </div>
 
           <div className="flex items-center gap-3">
-            {user?.phoneNumber && (
-              <span
-                dir="ltr"
-                className="hidden text-sm font-medium tabular-nums text-text-secondary sm:inline"
-              >
-                {user.phoneNumber}
+            {(user?.fullName || user?.email) && (
+              <span className="hidden text-sm font-medium text-text-secondary sm:inline">
+                {user.fullName || user.email}
               </span>
             )}
             <Button

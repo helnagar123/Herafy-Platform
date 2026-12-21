@@ -4,47 +4,69 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CheckCircle2, KeyRound } from "lucide-react";
-import { useForm } from "react-hook-form";
-import { FieldError } from "@/components/shared/field-error";
-import { FormAlert } from "@/components/shared/form-alert";
+import { KeyRound } from "lucide-react";
+import { useForm, useWatch } from "react-hook-form";
+import { toast } from "sonner";
+import {
+  AnimatedStepper,
+  type StepItem,
+} from "@/components/shared/animated-stepper";
+import {
+  AnimatedSubmitButton,
+  type SubmitButtonState,
+} from "@/components/shared/animated-submit-button";
+import { EmailInput } from "@/components/shared/email-input";
 import { PasswordInput } from "@/components/shared/password-input";
-import { PhoneInput } from "@/components/shared/phone-input";
+import { PasswordResetSuccessVisual } from "@/components/shared/password-reset-success";
 import { Button } from "@/components/ui/button";
 import { CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { ROUTES } from "@/config/app.config";
+import { ApiClientError } from "@/types/api.types";
 import {
   useForgotPasswordMutation,
   useResetPasswordMutation,
 } from "../hooks/use-auth-mutations";
 import {
-  forgotPasswordPhoneSchema,
+  forgotPasswordEmailSchema,
   resetPasswordSchema,
-  type ForgotPasswordPhoneValues,
+  type ForgotPasswordEmailValues,
   type ResetPasswordValues,
 } from "../schemas/auth.schemas";
-import { mapAuthErrorToAlert } from "../services/auth.error-mapper";
+import { authDraftStorage } from "../services/auth-draft-storage";
+import {
+  notifyAuthError,
+  notifyEmailDelivery,
+  notifyFieldErrorsFromApi,
+  notifyValidationErrors,
+} from "../services/auth-toast";
 import { OtpVerificationCard } from "./otp-verification-card";
+import { PasswordStrengthMeter } from "./password-strength-meter";
 
-type ForgotStep = "phone" | "otp" | "new_password" | "success";
+type ForgotStep = "email" | "otp" | "new_password" | "success";
+
+const FORGOT_STEPS: StepItem[] = [
+  { id: 1, label: "البريد الإلكتروني" },
+  { id: 2, label: "رمز التحقق" },
+  { id: 3, label: "كلمة المرور الجديدة" },
+];
 
 export function ForgotPasswordFlow() {
   const router = useRouter();
   const forgotMutation = useForgotPasswordMutation();
   const resetMutation = useResetPasswordMutation();
 
-  const [step, setStep] = React.useState<ForgotStep>("phone");
-  const [phoneNumber, setPhoneNumber] = React.useState("");
-  const [resetToken, setResetToken] = React.useState<string | undefined>(
-    undefined,
-  );
-  const [cooldownSeconds, setCooldownSeconds] = React.useState<number>(60);
-  const [serverError, setServerError] = React.useState<unknown>(null);
+  const [step, setStep] = React.useState<ForgotStep>("email");
+  const [email, setEmail] = React.useState("");
+  const [otpCode, setOtpCode] = React.useState("");
+  const [otpError, setOtpError] = React.useState<unknown>(null);
+  const [emailRequestAccepted, setEmailRequestAccepted] = React.useState(false);
+  const [resetSubmitState, setResetSubmitState] =
+    React.useState<SubmitButtonState>("idle");
 
-  const phoneForm = useForm<ForgotPasswordPhoneValues>({
-    resolver: zodResolver(forgotPasswordPhoneSchema),
-    defaultValues: { phoneNumber: "" },
+  const emailForm = useForm<ForgotPasswordEmailValues>({
+    resolver: zodResolver(forgotPasswordEmailSchema),
+    defaultValues: { email: "" },
   });
 
   const resetForm = useForm<ResetPasswordValues>({
@@ -52,57 +74,124 @@ export function ForgotPasswordFlow() {
     defaultValues: { newPassword: "", confirmNewPassword: "" },
   });
 
-  const handlePhoneSubmit = async (values: ForgotPasswordPhoneValues) => {
-    setServerError(null);
+  const emailReset = emailForm.reset;
+  const passwordReset = resetForm.reset;
+  const watchedEmailValues = useWatch({ control: emailForm.control });
+  const watchedPasswordValues = useWatch({ control: resetForm.control });
+  const hydratedRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (!hydratedRef.current) {
+      hydratedRef.current = true;
+      const draft = authDraftStorage.getForgotDraft();
+      if (draft.email) {
+        emailReset({ email: draft.email });
+      }
+      if (draft.newPassword || draft.confirmNewPassword) {
+        passwordReset({
+          newPassword: draft.newPassword,
+          confirmNewPassword: draft.confirmNewPassword,
+        });
+      }
+      return;
+    }
+    authDraftStorage.saveForgotDraft({
+      email: watchedEmailValues.email,
+      newPassword: watchedPasswordValues.newPassword,
+      confirmNewPassword: watchedPasswordValues.confirmNewPassword,
+    });
+  }, [emailReset, passwordReset, watchedEmailValues, watchedPasswordValues]);
+
+  const watchedNewPassword = watchedPasswordValues.newPassword ?? "";
+
+  const currentStepNumber =
+    step === "email" ? 1 : step === "otp" ? 2 : step === "new_password" ? 3 : 4;
+
+  const handleEmailSubmit = async (values: ForgotPasswordEmailValues) => {
+    const normalizedEmail = values.email.trim();
     try {
-      const response = await forgotMutation.mutateAsync(values);
-      setPhoneNumber(response.phoneNumber || values.phoneNumber);
-      setCooldownSeconds(response.resendCooldownSeconds ?? 60);
-      setStep("otp");
+      await forgotMutation.mutateAsync({ email: normalizedEmail });
+      setEmail(normalizedEmail);
+      setOtpError(null);
+      setEmailRequestAccepted(true);
+      notifyEmailDelivery(
+        "تم استلام الطلب",
+        "إذا كان البريد مسجلاً ومؤكداً، سيصلك رمز التحقق.",
+      );
+      setTimeout(() => {
+        setEmailRequestAccepted(false);
+        setStep("otp");
+      }, 550);
     } catch (error) {
-      setServerError(error);
+      if (!notifyFieldErrorsFromApi(error)) {
+        notifyAuthError(error, {
+          onRetry: () =>
+            emailForm.handleSubmit(handleEmailSubmit, notifyValidationErrors)(),
+        });
+      }
     }
   };
 
   const handleResetSubmit = async (values: ResetPasswordValues) => {
-    setServerError(null);
+    setResetSubmitState("loading");
     try {
       await resetMutation.mutateAsync({
-        phoneNumber,
-        resetToken,
+        email,
+        code: otpCode,
         newPassword: values.newPassword,
-        confirmNewPassword: values.confirmNewPassword,
+        confirmPassword: values.confirmNewPassword,
       });
-      setStep("success");
+      setResetSubmitState("success");
+      authDraftStorage.clearForgotDraft();
+      toast.success("تم تغيير كلمة المرور بنجاح", {
+        description: "يمكنك الآن تسجيل الدخول باستخدام بريدك الإلكتروني وكلمة المرور الجديدة.",
+      });
+      setTimeout(() => {
+        setStep("success");
+      }, 300);
     } catch (error) {
-      setServerError(error);
+      setResetSubmitState("error");
+      if (error instanceof ApiClientError && error.code === "OTP_INVALID") {
+        setOtpError(error);
+        setResetSubmitState("idle");
+        setStep("otp");
+        return;
+      }
+      if (!notifyFieldErrorsFromApi(error)) {
+        notifyAuthError(error);
+      }
     }
   };
 
-  const mappedAlert = serverError ? mapAuthErrorToAlert(serverError) : null;
-
   if (step === "otp") {
     return (
-      <div key="forgot-otp" className="animate-herafy-card-enter">
+      <div key="forgot-otp" className="animate-herafy-card-enter flex flex-col gap-3">
+        <AnimatedStepper
+          steps={FORGOT_STEPS}
+          currentStep={currentStepNumber}
+          ariaLabel="مراحل استعادة كلمة المرور"
+        />
         <OtpVerificationCard
-          phoneNumber={phoneNumber}
+          email={email}
           purpose="password_reset"
-          initialCooldownSeconds={cooldownSeconds}
-          onVerified={(result) => {
-            setResetToken(result.resetToken);
-            setServerError(null);
+          externalError={otpError}
+          onVerified={(enteredCode) => {
+            setOtpCode(enteredCode);
+            setOtpError(null);
+            setResetSubmitState("idle");
             setStep("new_password");
           }}
           footerSlot={
             <button
               type="button"
               onClick={() => {
-                setServerError(null);
-                setStep("phone");
+                setOtpError(null);
+                emailForm.reset({ email: email || authDraftStorage.getForgotDraft().email });
+                setStep("email");
               }}
-              className="text-center text-sm font-medium text-text-secondary hover:text-primary cursor-pointer"
+              className="text-center text-sm font-medium text-text-secondary hover:text-primary [.auth-scenic_&]:text-white/85 [.auth-scenic_&]:hover:text-[#F1A37F] cursor-pointer"
             >
-              تغيير رقم الهاتف
+              تغيير البريد الإلكتروني
             </button>
           }
         />
@@ -117,28 +206,25 @@ export function ForgotPasswordFlow() {
     return (
       <div
         key="forgot-new-password"
-        className="animate-herafy-card-enter flex flex-col gap-5"
+        className="animate-herafy-card-enter flex flex-col gap-4"
       >
-        <CardHeader>
-          <CardTitle>تعيين كلمة مرور جديدة</CardTitle>
-          <CardDescription>
-            اختر كلمة مرور قوية مكونة من 8 أحرف على الأقل مع أرقام.
+        <AnimatedStepper
+          steps={FORGOT_STEPS}
+          currentStep={currentStepNumber}
+          ariaLabel="مراحل استعادة كلمة المرور"
+        />
+
+        <CardHeader className="items-center text-center">
+          <CardTitle className="text-xl sm:text-2xl">تعيين كلمة مرور جديدة</CardTitle>
+          <CardDescription className="text-center">
+            اختر كلمة مرور قوية مكونة من 8 أحرف على الأقل تتضمن حرفاً إنجليزياً صغيراً وحرفاً كبيراً ورقماً.
           </CardDescription>
         </CardHeader>
 
-        {mappedAlert && (
-          <FormAlert
-            variant={mappedAlert.variant}
-            icon={mappedAlert.icon}
-            title={mappedAlert.title}
-            description={mappedAlert.description}
-          />
-        )}
-
         <form
-          onSubmit={resetForm.handleSubmit(handleResetSubmit)}
+          onSubmit={resetForm.handleSubmit(handleResetSubmit, notifyValidationErrors)}
           noValidate
-          className="flex flex-col gap-4"
+          className="flex flex-col gap-3.5"
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="new-password" required>
@@ -148,23 +234,16 @@ export function ForgotPasswordFlow() {
               id="new-password"
               autoComplete="new-password"
               placeholder="••••••••••••"
-              disabled={isPending}
+              disabled={isPending || resetSubmitState === "success"}
               aria-required="true"
               aria-invalid={
                 Boolean(resetForm.formState.errors.newPassword) || undefined
               }
-              aria-describedby={
-                resetForm.formState.errors.newPassword
-                  ? "new-password-error"
-                  : undefined
-              }
               {...resetForm.register("newPassword")}
             />
-            <FieldError
-              id="new-password-error"
-              message={resetForm.formState.errors.newPassword?.message}
-            />
           </div>
+
+          <PasswordStrengthMeter password={watchedNewPassword} />
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="confirm-new-password" required>
@@ -174,34 +253,36 @@ export function ForgotPasswordFlow() {
               id="confirm-new-password"
               autoComplete="new-password"
               placeholder="••••••••••••"
-              disabled={isPending}
+              disabled={isPending || resetSubmitState === "success"}
               aria-required="true"
               aria-invalid={
                 Boolean(resetForm.formState.errors.confirmNewPassword) ||
                 undefined
               }
-              aria-describedby={
-                resetForm.formState.errors.confirmNewPassword
-                  ? "confirm-new-password-error"
-                  : undefined
-              }
               {...resetForm.register("confirmNewPassword")}
-            />
-            <FieldError
-              id="confirm-new-password-error"
-              message={resetForm.formState.errors.confirmNewPassword?.message}
             />
           </div>
 
-          <Button
-            type="submit"
+          <AnimatedSubmitButton
             size="lg"
-            loading={isPending}
+            submitState={isPending ? "loading" : resetSubmitState}
+            loadingLabel="جاري الحفظ..."
+            successLabel="تم التحديث"
             className="mt-1 w-full"
           >
             حفظ كلمة المرور الجديدة
-          </Button>
+          </AnimatedSubmitButton>
         </form>
+
+        <button
+          type="button"
+          onClick={() => {
+            setStep("otp");
+          }}
+          className="text-center text-sm font-medium text-text-secondary hover:text-primary [.auth-scenic_&]:text-white/85 [.auth-scenic_&]:hover:text-[#F1A37F] cursor-pointer"
+        >
+          العودة للخطوة السابقة
+        </button>
       </div>
     );
   }
@@ -212,14 +293,12 @@ export function ForgotPasswordFlow() {
         key="forgot-success"
         className="animate-herafy-card-enter flex flex-col items-center gap-4 py-2 text-center"
       >
-        <div className="animate-herafy-pop-in flex h-14 w-14 items-center justify-center rounded-xl bg-success-bg text-success">
-          <CheckCircle2 className="h-7 w-7" aria-hidden="true" />
-        </div>
+        <PasswordResetSuccessVisual />
 
         <CardHeader className="items-center text-center">
           <CardTitle>تم تغيير كلمة المرور بنجاح</CardTitle>
           <CardDescription>
-            يمكنك الآن تسجيل الدخول باستخدام رقم هاتفك وكلمة المرور الجديدة.
+            يمكنك الآن تسجيل الدخول باستخدام بريدك الإلكتروني وكلمة المرور الجديدة.
           </CardDescription>
         </CardHeader>
 
@@ -234,86 +313,70 @@ export function ForgotPasswordFlow() {
     );
   }
 
-  const isPhonePending =
-    phoneForm.formState.isSubmitting || forgotMutation.isPending;
+  const isEmailPending =
+    emailForm.formState.isSubmitting || forgotMutation.isPending;
 
   return (
-    <div key="forgot-phone" className="flex flex-col gap-5">
-      <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-primary-light text-primary">
+    <div key="forgot-email" className="flex flex-col gap-4">
+      <AnimatedStepper
+        steps={FORGOT_STEPS}
+        currentStep={currentStepNumber}
+        ariaLabel="مراحل استعادة كلمة المرور"
+      />
+
+      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-primary-light text-primary [.auth-scenic_&]:border [.auth-scenic_&]:border-white/25 [.auth-scenic_&]:bg-white/15 [.auth-scenic_&]:text-white">
         <KeyRound className="h-5 w-5" aria-hidden="true" />
       </div>
 
-      <CardHeader>
-        <CardTitle>استعادة كلمة المرور</CardTitle>
-        <CardDescription>
-          أدخل رقم الهاتف المسجل في حسابك لإرسال رمز تحقق SMS وإعادة تعيين كلمة المرور.
+      <CardHeader className="items-center text-center">
+        <CardTitle className="text-xl sm:text-2xl">استعادة كلمة المرور</CardTitle>
+        <CardDescription className="text-center">
+          أدخل بريدك الإلكتروني لإرسال رمز التحقق.
         </CardDescription>
       </CardHeader>
 
-      {mappedAlert && (
-        <FormAlert
-          variant={mappedAlert.variant}
-          icon={mappedAlert.icon}
-          title={mappedAlert.title}
-          description={mappedAlert.description}
-          actionLabel={
-            mappedAlert.actionType === "retry"
-              ? mappedAlert.actionLabel
-              : undefined
-          }
-          onAction={
-            mappedAlert.actionType === "retry"
-              ? () => phoneForm.handleSubmit(handlePhoneSubmit)()
-              : undefined
-          }
-        />
-      )}
-
       <form
-        onSubmit={phoneForm.handleSubmit(handlePhoneSubmit)}
+        onSubmit={emailForm.handleSubmit(handleEmailSubmit, notifyValidationErrors)}
         noValidate
         className="flex flex-col gap-4"
       >
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="forgot-phone" required>
-            رقم الهاتف المسجل
+          <Label htmlFor="forgot-email" required>
+            البريد الإلكتروني المسجل
           </Label>
-          <PhoneInput
-            id="forgot-phone"
-            iconVariant="phone"
-            placeholder="01019482731"
-            disabled={isPhonePending}
+          <EmailInput
+            id="forgot-email"
+            placeholder="name@example.com"
+            disabled={isEmailPending || emailRequestAccepted}
             aria-required="true"
             aria-invalid={
-              Boolean(phoneForm.formState.errors.phoneNumber) || undefined
+              Boolean(emailForm.formState.errors.email) || undefined
             }
-            aria-describedby={
-              phoneForm.formState.errors.phoneNumber
-                ? "forgot-phone-error"
-                : undefined
-            }
-            {...phoneForm.register("phoneNumber")}
-          />
-          <FieldError
-            id="forgot-phone-error"
-            message={phoneForm.formState.errors.phoneNumber?.message}
+            {...emailForm.register("email")}
           />
         </div>
 
-        <Button
-          type="submit"
+        <AnimatedSubmitButton
           size="lg"
-          loading={isPhonePending}
+          submitState={
+            isEmailPending
+              ? "loading"
+              : emailRequestAccepted
+                ? "success"
+                : "idle"
+          }
+          loadingLabel="جاري الإرسال..."
+          successLabel="تم استلام الطلب"
           className="mt-1 w-full"
         >
           إرسال رمز التحقق
-        </Button>
+        </AnimatedSubmitButton>
       </form>
 
       <div className="text-center">
         <Link
           href={ROUTES.LOGIN}
-          className="text-sm font-medium text-text-secondary hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-sm"
+          className="text-sm font-medium text-text-secondary hover:text-primary hover:underline [.auth-scenic_&]:text-white/85 [.auth-scenic_&]:hover:text-[#F1A37F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-sm"
         >
           العودة لتسجيل الدخول
         </Link>

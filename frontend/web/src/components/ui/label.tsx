@@ -19,7 +19,10 @@ export const Label = React.forwardRef<HTMLLabelElement, LabelProps>(
       >
         <span>{children}</span>
         {required && (
-          <span className="text-primary" aria-hidden="true">
+          <span
+            className="text-primary [.auth-scenic_&]:text-[#F1A37F]"
+            aria-hidden="true"
+          >
             *
           </span>
         )}

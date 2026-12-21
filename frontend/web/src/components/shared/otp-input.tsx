@@ -31,10 +31,14 @@ export interface OtpInputProps {
   onComplete?: (code: string) => void;
   disabled?: boolean;
   status?: "idle" | "verifying" | "success" | "error";
+  shakeOnError?: boolean;
   autoFocus?: boolean;
   className?: string;
 }
 
+/**
+ * 6-digit OTP Input Cascade & Error Shake (Animations #4 & #5).
+ */
 export function OtpInput({
   length = 6,
   value,
@@ -42,6 +46,7 @@ export function OtpInput({
   onComplete,
   disabled = false,
   status = "idle",
+  shakeOnError = true,
   autoFocus = true,
   className,
 }: OtpInputProps) {
@@ -52,6 +57,8 @@ export function OtpInput({
     const clean = normalizeDigits(value).slice(0, length);
     return Array.from({ length }, (_, idx) => clean[idx] ?? "");
   }, [value, length]);
+
+  const isComplete = digits.every((d) => d !== "");
 
   React.useEffect(() => {
     if (autoFocus && !disabled) {
@@ -92,10 +99,13 @@ export function OtpInput({
       return;
     }
 
-    // Handle multi-character input (autofill or fast typing)
     if (normalized.length > 1) {
       const next = [...digits];
-      for (let offset = 0; offset < normalized.length && index + offset < length; offset++) {
+      for (
+        let offset = 0;
+        offset < normalized.length && index + offset < length;
+        offset++
+      ) {
         next[index + offset] = normalized[offset];
       }
       const nextFocus = Math.min(index + normalized.length, length - 1);
@@ -155,7 +165,11 @@ export function OtpInput({
 
     const next = [...digits];
     const startIndex = pasted.length >= length ? 0 : index;
-    for (let offset = 0; offset < pasted.length && startIndex + offset < length; offset++) {
+    for (
+      let offset = 0;
+      offset < pasted.length && startIndex + offset < length;
+      offset++
+    ) {
       next[startIndex + offset] = pasted[offset];
     }
 
@@ -171,7 +185,7 @@ export function OtpInput({
       aria-label={`رمز التحقق المكون من ${length} أرقام`}
       className={cn(
         "grid grid-cols-6 gap-2 sm:gap-2.5",
-        status === "error" && "animate-herafy-otp-shake",
+        status === "error" && shakeOnError && "animate-herafy-otp-shake",
         className,
       )}
     >
@@ -195,14 +209,17 @@ export function OtpInput({
           onPaste={(e) => handlePaste(index, e)}
           onFocus={(e) => e.currentTarget.select()}
           className={cn(
-            "h-12 sm:h-13 w-full rounded-md border bg-surface text-center font-heading text-xl font-bold tabular-nums text-text-primary transition-[border-color,box-shadow,transform,background-color] duration-150 focus:outline-none focus:scale-[1.03] focus:border-primary focus:ring-3 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-65",
+            "h-12 sm:h-13 w-full rounded-md border bg-white text-center font-heading text-xl font-bold tabular-nums text-[#292521] transition-[border-color,box-shadow,transform,background-color] duration-150 focus:outline-none focus:scale-[1.04] focus:border-primary focus:ring-3 focus:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-65",
+            digit && status === "idle" && "animate-herafy-digit-pop",
             status === "error"
-              ? "border-error bg-error-bg/40 focus:border-error focus:ring-error/20"
+              ? "border-error bg-[#FEE2E2] text-[#B91C1C] focus:border-error focus:ring-error/25"
               : status === "success"
-                ? "border-success bg-success-bg text-success"
-                : digit
-                  ? "border-primary/60 bg-primary-tint/50"
-                  : "border-border",
+                ? "border-success bg-[#DCFCE7] text-[#1F7A4C]"
+                : isComplete
+                  ? "border-primary bg-white shadow-[0_0_0_2px_rgba(182,93,58,0.28)]"
+                  : digit
+                    ? "border-primary/80 bg-white"
+                    : "border-border [.auth-scenic_&]:border-white/40",
           )}
         />
       ))}

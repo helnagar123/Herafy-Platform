@@ -30,6 +30,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
           dir="rtl"
           position="top-center"
           richColors
+          closeButton
           toastOptions={{
             className: "font-sans",
           }}

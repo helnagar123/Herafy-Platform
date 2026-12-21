@@ -1,5 +1,25 @@
 import { ROUTES } from "@/config/app.config";
 import type { UserRole } from "@/types/common.types";
+import type {
+  BackendRegisterableRole,
+  RegisterableRole,
+} from "../types/auth.types";
+
+export function toBackendRole(
+  role: RegisterableRole,
+): BackendRegisterableRole {
+  return role === "ServiceProvider" ? "Craftsman" : "Customer";
+}
+
+export function fromBackendRoles(roles: string[]): UserRole {
+  if (roles.includes("Admin")) {
+    return "Administrator";
+  }
+  if (roles.includes("Craftsman")) {
+    return "ServiceProvider";
+  }
+  return "Client";
+}
 
 export function getDashboardRouteForRole(role: UserRole): string {
   switch (role) {

@@ -12,23 +12,29 @@ export {
 export { RoleSelectionCards } from "./components/role-selection-cards";
 export {
   useAdminLoginMutation,
+  useConfirmEmailMutation,
   useForgotPasswordMutation,
   useLoginMutation,
   useRegisterMutation,
-  useResendOtpMutation,
+  useResendConfirmationMutation,
   useResetPasswordMutation,
-  useVerifyOtpMutation,
 } from "./hooks/use-auth-mutations";
 export * from "./schemas/auth.schemas";
-export { authService } from "./services/auth.service";
+export {
+  authService,
+  mapAuthResponseToUser,
+  mapCurrentUserToAuthUser,
+} from "./services/auth.service";
 export { mapAuthErrorToAlert } from "./services/auth.error-mapper";
 export {
+  fromBackendRoles,
   getDashboardRouteForRole,
   getLoginRouteForPathname,
   getLoginRouteForRole,
   getRequiredRoleForPathname,
   getRoleLabelAr,
   isAuthEntryPathname,
+  toBackendRole,
 } from "./services/route-helpers";
 export { sessionStorageAdapter } from "./services/session-storage";
 export type * from "./types/auth.types";

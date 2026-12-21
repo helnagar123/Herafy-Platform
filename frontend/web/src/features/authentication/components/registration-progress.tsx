@@ -11,7 +11,7 @@ interface RegistrationProgressProps {
 
 const STAGES: Array<{ stage: RegistrationStage; label: string }> = [
   { stage: 1, label: "بيانات الحساب" },
-  { stage: 2, label: "تأكيد الهاتف" },
+  { stage: 2, label: "التحقق من الحساب" },
   { stage: 3, label: "اكتمال التسجيل" },
 ];
 
@@ -22,7 +22,7 @@ export function RegistrationProgress({
 
   return (
     <div
-      className="mb-6"
+      className="mb-1.5"
       aria-label="مراحل إنشاء الحساب"
       role="group"
     >
@@ -47,7 +47,7 @@ export function RegistrationProgress({
             <div
               key={stage}
               aria-current={isActive ? "step" : undefined}
-              className="relative z-10 flex flex-col items-center gap-1.5 text-center"
+              className="relative z-10 flex flex-col items-center gap-1 text-center"
             >
               <span
                 className={cn(
@@ -55,8 +55,8 @@ export function RegistrationProgress({
                   isDone
                     ? "border-success bg-success text-white"
                     : isActive
-                      ? "scale-105 border-primary bg-primary text-primary-foreground ring-4 ring-primary-light"
-                      : "border-border bg-surface text-text-muted",
+                      ? "scale-105 border-primary bg-primary text-primary-foreground ring-4 ring-primary-light [.auth-scenic_&]:ring-primary/35"
+                      : "border-border bg-surface text-text-muted [.auth-scenic_&]:bg-black/50 [.auth-scenic_&]:text-white/80",
                 )}
               >
                 {isDone ? (
@@ -69,7 +69,7 @@ export function RegistrationProgress({
                 className={cn(
                   "text-[11px] font-medium transition-colors duration-200",
                   isDone
-                    ? "text-success"
+                    ? "text-success [.auth-scenic_&]:text-emerald-300"
                     : isActive
                       ? "text-text-primary font-semibold"
                       : "text-text-muted",

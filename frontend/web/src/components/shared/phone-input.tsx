@@ -12,19 +12,19 @@ export const PhoneInput = React.forwardRef<HTMLInputElement, PhoneInputProps>(
     const Icon = iconVariant === "phone" ? Phone : Smartphone;
 
     return (
-      <div className="relative">
-        <Icon
-          aria-hidden="true"
-          className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted transition-colors duration-150"
-        />
+      <div className="group relative">
         <Input
           ref={ref}
           type="tel"
           inputMode="tel"
           dir="ltr"
           autoComplete="tel"
-          className={cn("ps-10 text-right tabular-nums", className)}
+          className={cn("pe-10 text-right tabular-nums", className)}
           {...props}
+        />
+        <Icon
+          aria-hidden="true"
+          className="pointer-events-none absolute end-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#A19A93] transition-colors duration-150 group-focus-within:text-primary"
         />
       </div>
     );

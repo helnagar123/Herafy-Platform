@@ -2,8 +2,8 @@
 
 **Platform:** Web (`frontend/web` — Next.js `16.4.6`, React `19.3.0`, TypeScript `^5`, Tailwind CSS `4.3.3`)  
 **Module:** Authentication & Authorization (Module 1 of 11)  
-**Approval State:** Coding Completed — Awaiting User Approval to Begin Phase 5 — Testing  
-**Date:** 2026-12-10  
+**Approval State:** Coding Completed & Enhanced (13 Interactive Animations + Real Backend Integration)  
+**Date:** 2026-12-14  
 
 ---
 
@@ -29,6 +29,21 @@ Implemented **Module 01 — Authentication & Authorization** per approved [plann
 - **JWT Session Management & Route Protection:** `AuthProvider` (React 19 `useSyncExternalStore` + TanStack Query) backed by `sessionStorageAdapter` (`localStorage` when `rememberMe=true`, `sessionStorage` otherwise, plus lightweight `herafy_session_role` cookie synced for `src/proxy.ts`). `AuthGuard` and `src/proxy.ts` enforce role isolation and route cross-role dashboard access to `/unauthorized`.
 - **Role-Based Dashboards:** Dedicated `DashboardShell` with responsive desktop RTL sidebar, mobile slide-over drawer (`useUiStore`), role badge, logout control, and role-specific navigation for Client, Service Provider, and Administrator.
 
+- **13 Interactive Animations (Zero New Dependencies):** Added pure CSS keyframes, Tailwind CSS 4 transitions, `requestAnimationFrame` CSS-variable parallax, and `@media (prefers-reduced-motion: reduce)` across the authentication module:
+  1. `3D Card Flip` (`AuthShell` directional flip between `/login` and `/register`, excluded from `/admin/login`)
+  2. `Animated Password Visibility` (`PasswordInput` animated SVG eye/slash + cursor selection preservation)
+  3. `Animated Password Strength Meter` (`PasswordStrengthMeter` UX feedback matching Backend rules)
+  4. `OTP Input Cascade` (`OtpInput` digit pop-in, auto-advance, Backspace/Arrow/Paste, completion state)
+  5. `Error Shake Animation` (`OtpInput` horizontal shake restricted to `OTP_INVALID` / `OTP_EXPIRED`)
+  6. `OTP Success Checkmark Transformation` (`OtpSuccessIndicator` SVG stroke-draw circle checkmark)
+  7. `Circular Countdown Timer` (`OtpCountdown` SVG progress ring honoring Backend `Retry-After`)
+  8. `Multi-Step Form Transition` (`AnimatedStepper` + RTL step transitions on `/forgot-password`)
+  9. `Flying Envelope Animation` (`EmailDeliveryAnimation` post-API dispatch confirmation)
+  10. `Unlock Lock Animation` (`PasswordResetSuccessVisual` animated lock shackle + checkmark)
+  11. `Morphing Button` (`AnimatedSubmitButton` `idle` / `loading` / `success` / `error` states)
+  12. `Interactive Selection Cards` (`RoleSelectionCards` scale + border + animated checkmark badge)
+  13. `Interactive Parallax Background` (`AuthBackground` pointer parallax via CSS vars, disabled on touch & reduced motion)
+
 ---
 
 ## 3. Created / Modified / Deleted Files
@@ -37,7 +52,7 @@ Implemented **Module 01 — Authentication & Authorization** per approved [plann
 - Tooling: `frontend/web/vitest.config.ts`, `frontend/web/playwright.config.ts`, `frontend/web/tests/setup.ts`
 - Proxy: `frontend/web/src/proxy.ts`
 - UI Primitives: `src/components/ui/{button,input,label,card,checkbox,badge,separator}.tsx`
-- Shared Components: `src/components/shared/{herafy-logo,phone-input,password-input,field-error,form-alert,otp-input}.tsx`
+- Shared Components: `src/components/shared/{herafy-logo,phone-input,email-input,password-input,field-error,form-alert,otp-input,auth-background,animated-submit-button,otp-countdown,otp-success-indicator,email-delivery-animation,password-reset-success,animated-stepper}.tsx`
 - Layouts: `src/components/layouts/{auth-shell,dashboard-shell}.tsx`
 - Auth Feature:
   - `src/features/authentication/types/auth.types.ts`
@@ -45,7 +60,7 @@ Implemented **Module 01 — Authentication & Authorization** per approved [plann
   - `src/features/authentication/services/{auth.service,auth.error-mapper,route-helpers,session-storage}.ts`
   - `src/features/authentication/context/auth-context.tsx`
   - `src/features/authentication/hooks/use-auth-mutations.ts`
-  - `src/features/authentication/components/{auth-guard,registration-progress,role-selection-cards,register-form,otp-verification-card,verify-otp-view,login-form,admin-login-form,forgot-password-flow}.tsx`
+  - `src/features/authentication/components/{auth-guard,registration-progress,role-selection-cards,password-strength-meter,register-form,otp-verification-card,verify-otp-view,login-form,admin-login-form,forgot-password-flow}.tsx`
 - App Router Pages & Layouts:
   - `src/app/(public)/page.tsx`
   - `src/app/(auth)/layout.tsx`, `src/app/(auth)/{register,verify-otp,login,forgot-password}/page.tsx`

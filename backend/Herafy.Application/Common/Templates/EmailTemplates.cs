@@ -6,10 +6,10 @@ namespace Herafy.Application.Common.Templates;
 
 public static class EmailTemplates
 {
-    public const string EmailConfirmationSubject = "رمز التحقق لتأكيد حسابك | Harfy Verification Code";
+    public const string EmailConfirmationSubject = "رمز التحقق لتأكيد حسابك | HERAFY Verification Code";
 
     // New: Password Reset Email Subject
-    public const string PasswordResetSubject = "رمز إعادة تعيين كلمة المرور | Harfy Password Reset";
+    public const string PasswordResetSubject = "رمز إعادة تعيين كلمة المرور | HERAFY Password Reset";
 
     public static string BuildEmailConfirmationOtpHtml(string? recipientName, string code, int expiryMinutes)
     {
@@ -22,7 +22,7 @@ public static class EmailTemplates
             ? "أهلاً بك،"
             : $"أهلاً <bdi dir=\"auto\">{WebUtility.HtmlEncode(firstName)}</bdi>،";
 
-        var preheader = $"رمز التحقق الخاص بك في حِرفي هو {safeCode} • Your Harfy verification code is {safeCode}";
+        var preheader = $"رمز التحقق الخاص بك في حِرفي هو {safeCode} • Your HERAFY verification code is {safeCode}";
 
         return $"""
             <!DOCTYPE html>
@@ -64,7 +64,7 @@ public static class EmailTemplates
                                     <td style="width:12px; font-size:0; line-height:0;">&nbsp;</td>
                                     <td valign="middle" style="text-align:right;">
                                       <div style="font-size:19px; font-weight:700; color:#FAF8F5; line-height:1.2;">
-                                        حِرفي <span style="color:#8EA3AC; font-weight:400;">|</span> <span dir="ltr" style="font-size:12px; font-weight:700; letter-spacing:2px; color:#E3A882;">HARFY</span>
+                                        حِرفي <span style="color:#8EA3AC; font-weight:400;">|</span> <span dir="ltr" style="font-size:12px; font-weight:700; letter-spacing:2px; color:#E3A882;">HERAFY</span>
                                       </div>
                                       <div style="font-size:11px; color:#B6C5CC; margin-top:2px;">
                                         منصة الصيانة والتشطيبات المنزلية
@@ -113,7 +113,7 @@ public static class EmailTemplates
                             </tr>
                             <tr>
                               <td align="center" dir="ltr" style="text-align:center; font-size:13px; color:#68707A; line-height:1.6; padding:0 8px;">
-                                Enter the 6-digit verification code below to activate your Harfy account.
+                                Enter the 6-digit verification code below to activate your HERAFY account.
                               </td>
                             </tr>
                           </table>
@@ -172,7 +172,7 @@ public static class EmailTemplates
                     <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%; max-width:600px; border-collapse:collapse;">
                       <tr>
                         <td align="center" style="padding:14px 16px 4px 16px; text-align:center; font-size:11px; color:#6E6961; line-height:1.5;">
-                          حِرفي • Harfy — Home Maintenance &amp; Renovation Platform
+                          حِرفي • HERAFY — Home Maintenance &amp; Renovation Platform
                         </td>
                       </tr>
                     </table>
@@ -219,7 +219,7 @@ public static class EmailTemplates
                       <tr>
                         <td style="background-color:#253E47; padding:24px; text-align:center; color:#FAF8F5;">
                           <div style="font-size:22px; font-weight:700;">
-                            حِرفي | HARFY
+                            حِرفي | HERAFY
                           </div>
                           <div style="font-size:11px; color:#B6C5CC; margin-top:5px;">
                             منصة الصيانة والتشطيبات المنزلية
@@ -281,7 +281,7 @@ public static class EmailTemplates
                     </table>
 
                     <p style="font-size:11px; color:#6E6961; margin-top:14px;">
-                      حِرفي • Harfy — Home Maintenance &amp; Renovation Platform
+                      حِرفي • HERAFY — Home Maintenance &amp; Renovation Platform
                     </p>
                   </td>
                 </tr>

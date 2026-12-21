@@ -6,6 +6,7 @@ using Herafy.Infrastructure.Identity;
 using Herafy.Infrastructure.Persistence;
 using Herafy.Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.Hosting;
 
 namespace Herafy.Infrastructure;
 
@@ -28,8 +29,8 @@ public static class DependencyInjection
 
             options.Password.RequiredLength = 8;
             options.Password.RequireLowercase = true;
+            options.Password.RequireUppercase = true;
             options.Password.RequireDigit = true;
-            options.Password.RequireUppercase = false;
             options.Password.RequireNonAlphanumeric = false;
         })
             .AddRoles<IdentityRole>()
@@ -47,7 +48,8 @@ public static class DependencyInjection
 
     public static IServiceCollection AddRegistrationServices(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
         services.Configure<OtpOptions>(configuration.GetSection(OtpOptions.SectionName));
 
@@ -56,9 +58,18 @@ public static class DependencyInjection
 
         var emailSettings = emailSection.Get<EmailSettings>();
         if (emailSettings is { IsConfigured: true })
+        {
             services.AddScoped<IEmailSender, SmtpEmailSender>();
+        }
+        else if (environment.IsProduction())
+        {
+            throw new InvalidOperationException(
+                "EmailSettings (Host, Username, Password) must be configured in Production environment.");
+        }
         else
+        {
             services.AddScoped<IEmailSender, ConsoleEmailSender>();
+        }
 
         services.AddScoped<ISmsSender, ConsoleSmsSender>();
         services.AddScoped<IOtpService, OtpService>();

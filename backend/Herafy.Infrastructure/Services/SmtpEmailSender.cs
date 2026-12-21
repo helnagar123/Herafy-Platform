@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Mail;
+using System.Net.Mime;
 using Microsoft.Extensions.Logging;
 
 namespace Herafy.Infrastructure.Services;
@@ -25,11 +26,19 @@ public class SmtpEmailSender(
             BodyEncoding = Encoding.UTF8,
             IsBodyHtml = true
         };
+        if (!string.IsNullOrWhiteSpace(plainTextBody))
+        {
+            message.AlternateViews.Add(
+                AlternateView.CreateAlternateViewFromString(plainTextBody, Encoding.UTF8, MediaTypeNames.Text.Plain));
+            message.AlternateViews.Add(
+                AlternateView.CreateAlternateViewFromString(body, Encoding.UTF8, MediaTypeNames.Text.Html));
+        }
         message.To.Add(new MailAddress(toEmail));
 
         using var client = new SmtpClient(_settings.Host, _settings.Port)
         {
             EnableSsl = _settings.EnableSsl,
+            Timeout = 15_000,
             Credentials = new NetworkCredential(_settings.Username, _settings.Password)
         };
 

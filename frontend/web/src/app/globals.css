@@ -53,7 +53,7 @@
 
 :root {
   /* Herafy Design System — Light Theme Baseline */
-  --background: #FAF9F7;
+  --background: #EFEAE3;
   --foreground: #292521;
   --surface: #FFFFFF;
   --surface-muted: #F5F2EE;
@@ -116,15 +116,21 @@
   * {
     @apply border-border outline-ring/50;
   }
+
   html {
     @apply font-sans;
     color-scheme: light;
   }
+
   body {
     @apply bg-background text-foreground;
     font-feature-settings: "kern" 1;
   }
-  h1, h2, h3, h4 {
+
+  h1,
+  h2,
+  h3,
+  h4 {
     font-family: var(--font-heading);
   }
 }
@@ -134,6 +140,7 @@
     opacity: 0;
     transform: translate3d(-16px, 0, 0);
   }
+
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
@@ -145,6 +152,7 @@
     opacity: 0;
     transform: translate3d(0, 8px, 0);
   }
+
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
@@ -156,6 +164,7 @@
     opacity: 0;
     transform: translate3d(0, -6px, 0);
   }
+
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
@@ -163,18 +172,24 @@
 }
 
 @keyframes herafy-otp-shake {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateX(0);
   }
+
   20% {
     transform: translateX(-6px);
   }
+
   40% {
     transform: translateX(6px);
   }
+
   60% {
     transform: translateX(-4px);
   }
+
   80% {
     transform: translateX(4px);
   }
@@ -185,14 +200,159 @@
     opacity: 0;
     transform: scale(0.82);
   }
+
   to {
     opacity: 1;
     transform: scale(1);
   }
 }
 
+@keyframes herafy-logo-float {
+
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes herafy-card-flip-forward {
+  from {
+    opacity: 0;
+    transform: perspective(1400px) rotateY(-18deg) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: perspective(1400px) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes herafy-card-flip-backward {
+  from {
+    opacity: 0;
+    transform: perspective(1400px) rotateY(18deg) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: perspective(1400px) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes herafy-digit-pop {
+  0% {
+    transform: scale(0.84);
+  }
+
+  60% {
+    transform: scale(1.06);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes herafy-stroke-draw {
+  from {
+    stroke-dashoffset: 48;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes herafy-envelope-fly {
+  0% {
+    opacity: 0;
+    transform: translate3d(18px, 8px, 0) scale(0.9);
+  }
+
+  45% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1.04);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate3d(-10px, 0, 0) scale(1);
+  }
+}
+
+@keyframes herafy-lock-shackle {
+  0% {
+    transform: translateY(0);
+  }
+
+  60% {
+    transform: translateY(-5px) rotate(-14deg);
+  }
+
+  100% {
+    transform: translateY(-4px) rotate(-10deg);
+  }
+}
+
+@keyframes herafy-btn-nudge {
+
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  25% {
+    transform: translateX(-4px);
+  }
+
+  75% {
+    transform: translateX(4px);
+  }
+}
+
 .animate-herafy-card-enter {
   animation: herafy-card-enter var(--motion-page) var(--ease-decelerate) both;
+}
+
+.animate-herafy-card-flip {
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  transform-origin: center center;
+  animation: herafy-card-flip-forward 400ms var(--ease-decelerate) both;
+}
+
+.animate-herafy-card-flip-reverse {
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  transform-origin: center center;
+  animation: herafy-card-flip-backward 400ms var(--ease-decelerate) both;
+}
+
+.animate-herafy-digit-pop {
+  animation: herafy-digit-pop 200ms var(--ease-spring-soft) both;
+}
+
+.animate-herafy-stroke-draw {
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: herafy-stroke-draw 380ms var(--ease-decelerate) 100ms forwards;
+}
+
+.animate-herafy-envelope-fly {
+  animation: herafy-envelope-fly 650ms var(--ease-decelerate) both;
+}
+
+.animate-herafy-lock-shackle {
+  transform-origin: 16px 11px;
+  animation: herafy-lock-shackle 480ms var(--ease-spring-soft) 120ms forwards;
+}
+
+.animate-herafy-btn-nudge {
+  animation: herafy-btn-nudge 260ms var(--ease-standard) both;
 }
 
 .animate-herafy-dashboard-enter {
@@ -211,7 +371,24 @@
   animation: herafy-pop-in var(--motion-feedback) var(--ease-spring-soft) both;
 }
 
+.animate-herafy-logo {
+  animation:
+    herafy-pop-in 420ms var(--ease-decelerate) both,
+    herafy-logo-float 4.5s ease-in-out 420ms infinite;
+}
+
+/* Scenic dark-warm reference overlay theme (used on /login & /register) */
+.auth-scenic {
+  --text-primary: #FFFFFF;
+  --text-secondary: rgba(255, 255, 255, 0.86);
+  --text-muted: rgba(255, 255, 255, 0.68);
+  --foreground: #FFFFFF;
+  --border: rgba(255, 255, 255, 0.28);
+  --divider: rgba(255, 255, 255, 0.18);
+}
+
 @media (prefers-reduced-motion: reduce) {
+
   *,
   *::before,
   *::after {

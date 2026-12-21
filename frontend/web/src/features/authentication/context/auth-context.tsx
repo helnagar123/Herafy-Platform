@@ -76,39 +76,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  const refreshSession = React.useCallback(async (): Promise<string | null> => {
-    const existing = sessionStorageAdapter.get();
-    if (!existing) {
-      return null;
-    }
-
-    const refreshed = await authService.refresh(existing.tokens.refreshToken);
-    if (!refreshed?.accessToken) {
-      return null;
-    }
-
-    sessionStorageAdapter.updateTokens(refreshed);
-    return refreshed.accessToken;
-  }, []);
-
   React.useEffect(() => {
     configureApiClientAuth({
       getAccessToken: () => sessionStorageAdapter.get()?.tokens.accessToken ?? null,
-      refreshSession,
       onUnauthorized: clearSession,
     });
-  }, [refreshSession, clearSession]);
+  }, [clearSession]);
+
+  // Verify stored JWT against Backend /api/auth/me once on mount
+  React.useEffect(() => {
+    if (!isHydrated) return;
+    const existing = sessionStorageAdapter.get();
+    if (!existing) return;
+
+    let cancelled = false;
+    authService
+      .getCurrentUser()
+      .then((verifiedUser) => {
+        if (cancelled) return;
+        sessionStorageAdapter.set({
+          ...existing,
+          user: verifiedUser,
+        });
+      })
+      .catch(() => {
+        // 401 triggers onUnauthorized -> clearSession via apiClient
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isHydrated]);
 
   const logout = React.useCallback(async () => {
-    try {
-      if (sessionStorageAdapter.get()) {
-        await authService.logout();
-      }
-    } catch {
-      // Clear local session regardless of network outcome so user is never trapped.
-    } finally {
-      clearSession();
-    }
+    // Backend uses stateless JWT Bearer tokens (no /logout endpoint).
+    clearSession();
   }, [clearSession]);
 
   const value = React.useMemo<AuthContextValue>(

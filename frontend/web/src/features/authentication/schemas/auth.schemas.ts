@@ -1,23 +1,40 @@
 import { z } from "zod";
 
-const EGYPTIAN_PHONE_REGEX = /^01[0125][0-9]{8}$/;
-const PASSWORD_HAS_LETTER_AND_DIGIT = /^(?=.*[A-Za-z\u0621-\u064A])(?=.*\d).{8,}$/;
+// Matches Backend PhoneNumberHelper.TryNormalize (01X, +201X, 00201X, 201X)
+const EGYPTIAN_PHONE_REGEX = /^(?:\+?20|0020|0)?1[0125][0-9]{8}$/;
+
+// Matches Backend ASP.NET Identity options: min 8, lowercase + uppercase + digit
+const PASSWORD_POLICY_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
+
+export const fullNameSchema = z
+  .string()
+  .trim()
+  .min(1, "يرجى إدخال الاسم الكامل")
+  .max(150, "يجب ألا يتجاوز الاسم الكامل 150 حرفاً");
+
+export const emailSchema = z
+  .string()
+  .trim()
+  .min(1, "يرجى إدخال البريد الإلكتروني")
+  .max(256, "البريد الإلكتروني طويل جداً")
+  .email("يرجى إدخال بريد إلكتروني صحيح");
 
 export const egyptianPhoneSchema = z
   .string()
   .trim()
   .min(1, "يرجى إدخال رقم الهاتف المصري")
-  .regex(
-    EGYPTIAN_PHONE_REGEX,
-    "يرجى إدخال رقم هاتف مصري صحيح مكون من 11 رقماً (يبدأ بـ 010 أو 011 أو 012 أو 015)",
+  .transform((val) => val.replace(/[\s-]/g, ""))
+  .refine(
+    (val) => EGYPTIAN_PHONE_REGEX.test(val),
+    "يرجى إدخال رقم هاتف مصري صحيح (يبدأ بـ 010 أو 011 أو 012 أو 015)",
   );
 
 export const passwordPolicySchema = z
   .string()
   .min(8, "يجب أن تتكون كلمة المرور من 8 أحرف على الأقل")
   .regex(
-    PASSWORD_HAS_LETTER_AND_DIGIT,
-    "يجب أن تتضمن كلمة المرور 8 أحرف على الأقل مع أرقام وحروف",
+    PASSWORD_POLICY_REGEX,
+    "يجب أن تتضمن كلمة المرور 8 أحرف على الأقل مع حرف إنجليزي صغير وحرف كبير ورقم",
   );
 
 export const registerSchema = z
@@ -25,6 +42,8 @@ export const registerSchema = z
     role: z.enum(["Client", "ServiceProvider"], {
       error: "يرجى اختيار نوع الحساب",
     }),
+    fullName: fullNameSchema,
+    email: emailSchema,
     phoneNumber: egyptianPhoneSchema,
     password: passwordPolicySchema,
     confirmPassword: z.string().min(1, "يرجى تأكيد كلمة المرور"),
@@ -37,19 +56,15 @@ export const registerSchema = z
 export type RegisterFormValues = z.infer<typeof registerSchema>;
 
 export const loginSchema = z.object({
-  phoneNumber: egyptianPhoneSchema,
+  email: emailSchema,
   password: z.string().min(1, "يرجى إدخال كلمة المرور"),
   rememberMe: z.boolean(),
 });
 
 export type LoginFormValues = z.infer<typeof loginSchema>;
 
-/**
- * Administrator login uses a generic identifier (phone/username/email) until
- * the Backend Admin authentication contract finalizes the exact field type.
- */
 export const adminLoginSchema = z.object({
-  identifier: z.string().trim().min(1, "يرجى إدخال معرّف حساب الإدارة"),
+  email: emailSchema,
   password: z.string().min(1, "يرجى إدخال كلمة المرور"),
 });
 
@@ -64,12 +79,12 @@ export const otpSchema = z.object({
 
 export type OtpFormValues = z.infer<typeof otpSchema>;
 
-export const forgotPasswordPhoneSchema = z.object({
-  phoneNumber: egyptianPhoneSchema,
+export const forgotPasswordEmailSchema = z.object({
+  email: emailSchema,
 });
 
-export type ForgotPasswordPhoneValues = z.infer<
-  typeof forgotPasswordPhoneSchema
+export type ForgotPasswordEmailValues = z.infer<
+  typeof forgotPasswordEmailSchema
 >;
 
 export const resetPasswordSchema = z

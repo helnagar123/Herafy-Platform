@@ -6,119 +6,98 @@ import type { ProviderType, UserRole } from "@/types/common.types";
  */
 export type RegisterableRole = Extract<UserRole, "Client" | "ServiceProvider">;
 
+export type BackendRoleName = "Customer" | "Craftsman" | "Admin";
+export type BackendRegisterableRole = "Customer" | "Craftsman";
+
 export type OtpPurpose = "registration" | "password_reset";
 
 export interface AuthUser {
   id: string;
-  phoneNumber: string;
-  fullName?: string;
+  email: string;
+  fullName: string;
+  phoneNumber?: string;
   role: UserRole;
   providerType?: ProviderType;
-  isPhoneVerified: boolean;
+  isEmailConfirmed: boolean;
 }
 
-/**
- * JWT session payload managed through the session adapter.
- * Exact token delivery (cookie vs JSON body) remains coordinated with Backend.
- */
 export interface JwtTokens {
   accessToken: string;
-  refreshToken?: string;
   expiresAt?: string;
 }
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 
 /**
- * PROVISIONAL CONTRACT SHAPES — pending finalized Backend DTOs.
- * Kept isolated here so Backend contract updates require minimal mapping changes.
+ * Backend DTOs aligned with Herafy.Application.Modules.Auth.DTOs
  */
 export interface RegisterRequestDto {
-  role: RegisterableRole;
+  fullName: string;
+  email: string;
   phoneNumber: string;
   password: string;
-  confirmPassword: string;
+  role: BackendRegisterableRole;
 }
 
 export interface RegisterResponseDto {
-  userId?: string;
-  phoneNumber: string;
-  requiresOtpVerification: boolean;
-  resendCooldownSeconds?: number;
-  message?: string;
+  message: string;
+  email: string;
 }
 
-export interface VerifyOtpRequestDto {
-  phoneNumber: string;
+export interface ConfirmEmailRequestDto {
+  email: string;
   code: string;
-  purpose: OtpPurpose;
 }
 
-export interface VerifyOtpResponseDto {
-  verified: boolean;
-  accessToken?: string;
-  refreshToken?: string;
-  expiresAt?: string;
-  user?: AuthUser;
-  resetToken?: string;
-  message?: string;
+export interface ConfirmEmailResponseDto {
+  message: string;
 }
 
-export interface ResendOtpRequestDto {
-  phoneNumber: string;
-  purpose: OtpPurpose;
+export interface ResendConfirmationRequestDto {
+  email: string;
 }
 
-export interface ResendOtpResponseDto {
-  sent: boolean;
-  resendCooldownSeconds?: number;
-  message?: string;
+export interface ResendConfirmationResponseDto {
+  message: string;
+  email: string;
 }
 
 export interface LoginRequestDto {
-  phoneNumber: string;
-  password: string;
-  rememberMe: boolean;
-}
-
-export interface AdminLoginRequestDto {
-  identifier: string;
+  email: string;
   password: string;
 }
 
-export interface LoginResponseDto {
-  accessToken: string;
-  refreshToken?: string;
-  expiresAt?: string;
-  user: AuthUser;
+export interface BackendAuthResponseDto {
+  token: string;
+  expiresAt: string;
+  userId: string;
+  fullName: string;
+  email: string;
+  roles: string[];
+}
+
+export interface CurrentUserResponseDto {
+  userId: string;
+  fullName: string;
+  email: string;
+  roles: string[];
 }
 
 export interface ForgotPasswordRequestDto {
-  phoneNumber: string;
+  email: string;
 }
 
 export interface ForgotPasswordResponseDto {
-  sent: boolean;
-  phoneNumber: string;
-  resendCooldownSeconds?: number;
-  message?: string;
+  message: string;
 }
 
 export interface ResetPasswordRequestDto {
-  phoneNumber: string;
-  resetToken?: string;
-  otpCode?: string;
+  email: string;
+  code: string;
   newPassword: string;
-  confirmNewPassword: string;
+  confirmPassword: string;
 }
 
 export interface ResetPasswordResponseDto {
-  reset: boolean;
-  message?: string;
-}
-
-export interface RefreshTokenResponseDto {
-  accessToken: string;
-  refreshToken?: string;
-  expiresAt?: string;
+  message: string;
 }

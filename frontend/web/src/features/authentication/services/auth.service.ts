@@ -1,28 +1,45 @@
 import { apiClient } from "@/lib/api/api-client";
 import { API_ENDPOINTS } from "@/lib/api/api-endpoints";
 import type {
-  AdminLoginRequestDto,
   AuthUser,
+  BackendAuthResponseDto,
+  ConfirmEmailRequestDto,
+  ConfirmEmailResponseDto,
+  CurrentUserResponseDto,
   ForgotPasswordRequestDto,
   ForgotPasswordResponseDto,
   LoginRequestDto,
-  LoginResponseDto,
-  RefreshTokenResponseDto,
   RegisterRequestDto,
   RegisterResponseDto,
-  ResendOtpRequestDto,
-  ResendOtpResponseDto,
+  ResendConfirmationRequestDto,
+  ResendConfirmationResponseDto,
   ResetPasswordRequestDto,
   ResetPasswordResponseDto,
-  VerifyOtpRequestDto,
-  VerifyOtpResponseDto,
 } from "../types/auth.types";
+import { fromBackendRoles } from "./route-helpers";
 
-/**
- * Pure authentication API service adapter.
- * Requests go through apiClient so HTTP boundaries can be mocked cleanly
- * during development/testing until Backend endpoints are finalized.
- */
+export function mapAuthResponseToUser(dto: BackendAuthResponseDto): AuthUser {
+  return {
+    id: dto.userId,
+    email: dto.email,
+    fullName: dto.fullName,
+    role: fromBackendRoles(dto.roles),
+    isEmailConfirmed: true,
+  };
+}
+
+export function mapCurrentUserToAuthUser(
+  dto: CurrentUserResponseDto,
+): AuthUser {
+  return {
+    id: dto.userId,
+    email: dto.email,
+    fullName: dto.fullName,
+    role: fromBackendRoles(dto.roles),
+    isEmailConfirmed: true,
+  };
+}
+
 export const authService = {
   register(payload: RegisterRequestDto): Promise<RegisterResponseDto> {
     return apiClient.post<RegisterResponseDto>(
@@ -32,31 +49,29 @@ export const authService = {
     );
   },
 
-  verifyOtp(payload: VerifyOtpRequestDto): Promise<VerifyOtpResponseDto> {
-    return apiClient.post<VerifyOtpResponseDto>(
-      API_ENDPOINTS.AUTH.VERIFY_OTP,
+  confirmEmail(
+    payload: ConfirmEmailRequestDto,
+  ): Promise<ConfirmEmailResponseDto> {
+    return apiClient.post<ConfirmEmailResponseDto>(
+      API_ENDPOINTS.AUTH.CONFIRM_EMAIL,
       payload,
       { skipAuth: true },
     );
   },
 
-  resendOtp(payload: ResendOtpRequestDto): Promise<ResendOtpResponseDto> {
-    return apiClient.post<ResendOtpResponseDto>(
-      API_ENDPOINTS.AUTH.RESEND_OTP,
+  resendConfirmation(
+    payload: ResendConfirmationRequestDto,
+  ): Promise<ResendConfirmationResponseDto> {
+    return apiClient.post<ResendConfirmationResponseDto>(
+      API_ENDPOINTS.AUTH.RESEND_CONFIRMATION,
       payload,
       { skipAuth: true },
     );
   },
 
-  login(payload: LoginRequestDto): Promise<LoginResponseDto> {
-    return apiClient.post<LoginResponseDto>(API_ENDPOINTS.AUTH.LOGIN, payload, {
-      skipAuth: true,
-    });
-  },
-
-  adminLogin(payload: AdminLoginRequestDto): Promise<LoginResponseDto> {
-    return apiClient.post<LoginResponseDto>(
-      API_ENDPOINTS.AUTH.ADMIN_LOGIN,
+  login(payload: LoginRequestDto): Promise<BackendAuthResponseDto> {
+    return apiClient.post<BackendAuthResponseDto>(
+      API_ENDPOINTS.AUTH.LOGIN,
       payload,
       { skipAuth: true },
     );
@@ -82,19 +97,10 @@ export const authService = {
     );
   },
 
-  refresh(refreshToken?: string): Promise<RefreshTokenResponseDto> {
-    return apiClient.post<RefreshTokenResponseDto>(
-      API_ENDPOINTS.AUTH.REFRESH,
-      refreshToken ? { refreshToken } : undefined,
-      { skipAuth: true },
+  async getCurrentUser(): Promise<AuthUser> {
+    const dto = await apiClient.get<CurrentUserResponseDto>(
+      API_ENDPOINTS.AUTH.ME,
     );
-  },
-
-  logout(): Promise<void> {
-    return apiClient.post<void>(API_ENDPOINTS.AUTH.LOGOUT);
-  },
-
-  getCurrentUser(): Promise<AuthUser> {
-    return apiClient.get<AuthUser>(API_ENDPOINTS.AUTH.ME);
+    return mapCurrentUserToAuthUser(dto);
   },
 };

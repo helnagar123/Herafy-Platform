@@ -2,15 +2,14 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { useAuth } from "../context/auth-context";
-import { authService } from "../services/auth.service";
+import { authService, mapAuthResponseToUser } from "../services/auth.service";
 import type {
-  AdminLoginRequestDto,
+  ConfirmEmailRequestDto,
   ForgotPasswordRequestDto,
   LoginRequestDto,
   RegisterRequestDto,
-  ResendOtpRequestDto,
+  ResendConfirmationRequestDto,
   ResetPasswordRequestDto,
-  VerifyOtpRequestDto,
 } from "../types/auth.types";
 
 export function useRegisterMutation() {
@@ -19,35 +18,17 @@ export function useRegisterMutation() {
   });
 }
 
-export function useVerifyOtpMutation() {
-  const { setAuthenticatedSession } = useAuth();
-
+export function useConfirmEmailMutation() {
   return useMutation({
-    mutationFn: (payload: VerifyOtpRequestDto) => authService.verifyOtp(payload),
-    onSuccess: (data, variables) => {
-      if (
-        variables.purpose === "registration" &&
-        data.verified &&
-        data.accessToken &&
-        data.user
-      ) {
-        setAuthenticatedSession({
-          user: data.user,
-          tokens: {
-            accessToken: data.accessToken,
-            refreshToken: data.refreshToken,
-            expiresAt: data.expiresAt,
-          },
-          rememberMe: false,
-        });
-      }
-    },
+    mutationFn: (payload: ConfirmEmailRequestDto) =>
+      authService.confirmEmail(payload),
   });
 }
 
-export function useResendOtpMutation() {
+export function useResendConfirmationMutation() {
   return useMutation({
-    mutationFn: (payload: ResendOtpRequestDto) => authService.resendOtp(payload),
+    mutationFn: (payload: ResendConfirmationRequestDto) =>
+      authService.resendConfirmation(payload),
   });
 }
 
@@ -55,16 +36,21 @@ export function useLoginMutation() {
   const { setAuthenticatedSession } = useAuth();
 
   return useMutation({
-    mutationFn: (payload: LoginRequestDto) => authService.login(payload),
+    mutationFn: (payload: LoginRequestDto & { rememberMe?: boolean }) =>
+      authService.login({ email: payload.email, password: payload.password }),
     onSuccess: (data, variables) => {
+      const user = mapAuthResponseToUser(data);
+      if (user.role === "Administrator") {
+        // Do not persist Admin session from public Client/Provider login portal
+        return;
+      }
       setAuthenticatedSession({
-        user: data.user,
+        user,
         tokens: {
-          accessToken: data.accessToken,
-          refreshToken: data.refreshToken,
+          accessToken: data.token,
           expiresAt: data.expiresAt,
         },
-        rememberMe: variables.rememberMe,
+        rememberMe: Boolean(variables.rememberMe),
       });
     },
   });
@@ -74,14 +60,17 @@ export function useAdminLoginMutation() {
   const { setAuthenticatedSession } = useAuth();
 
   return useMutation({
-    mutationFn: (payload: AdminLoginRequestDto) =>
-      authService.adminLogin(payload),
+    mutationFn: (payload: LoginRequestDto) => authService.login(payload),
     onSuccess: (data) => {
+      const user = mapAuthResponseToUser(data);
+      if (user.role !== "Administrator") {
+        // Do not persist non-admin session from /admin/login
+        return;
+      }
       setAuthenticatedSession({
-        user: data.user,
+        user,
         tokens: {
-          accessToken: data.accessToken,
-          refreshToken: data.refreshToken,
+          accessToken: data.token,
           expiresAt: data.expiresAt,
         },
         rememberMe: false,

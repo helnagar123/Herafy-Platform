@@ -31,7 +31,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
           />
           <span
             aria-hidden="true"
-            className="flex h-4.5 w-4.5 items-center justify-center rounded-[5px] border border-border bg-surface transition-colors duration-150 peer-checked:border-primary peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 peer-focus-visible:ring-offset-2 text-transparent peer-checked:text-primary-foreground"
+            className="flex h-4.5 w-4.5 items-center justify-center rounded-[5px] border border-border bg-white transition-colors duration-150 peer-checked:border-primary peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 peer-focus-visible:ring-offset-2 text-transparent peer-checked:text-primary-foreground"
           >
             <Check className="h-3 w-3 stroke-[3]" />
           </span>
