@@ -18,30 +18,52 @@ import 'package:flutter_application_1/core/theme/app_text_styles.dart';
 import 'package:flutter_application_1/core/utils/extensions.dart';
 import 'package:flutter_application_1/core/utils/validators.dart';
 
+/// Extracts a clean ASCII numeric OTP string from typed or pasted text.
+///
+/// Handles Arabic-Indic (`٠-٩`) and Eastern Arabic (`۰-۹`) numerals as well as
+/// pasted email snippets containing a [length]-digit verification code.
+String extractOtpDigits(String raw, {int length = AppConstants.otpLength}) {
+  final normalized = Validators.normalizeDigits(raw);
+  final exactCodeMatch = RegExp('(?<!\\d)(\\d{$length})(?!\\d)')
+      .firstMatch(normalized);
+  if (exactCodeMatch != null) {
+    return exactCodeMatch.group(1)!;
+  }
+  final digitsOnly = normalized.replaceAll(RegExp(r'[^0-9]'), '');
+  if (digitsOnly.length > length) {
+    return digitsOnly.substring(0, length);
+  }
+  return digitsOnly;
+}
+
 /// Normalizes Arabic-Indic (`٠-٩`) and Eastern Arabic (`۰-۹`) numerals to ASCII
 /// digits while stripping any non-numeric characters during OTP input or paste.
 class _ArabicDigitsInputFormatter extends TextInputFormatter {
-  const _ArabicDigitsInputFormatter();
+  const _ArabicDigitsInputFormatter({required this.length});
+
+  final int length;
 
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    final normalized = Validators.normalizeDigits(newValue.text)
-        .replaceAll(RegExp(r'[^0-9]'), '');
+    final extracted = extractOtpDigits(newValue.text, length: length);
 
     return TextEditingValue(
-      text: normalized,
-      selection: TextSelection.collapsed(offset: normalized.length),
+      text: extracted,
+      selection: TextSelection.collapsed(offset: extracted.length),
     );
   }
 }
 
-/// 6-digit LTR SMS OTP input built with `pinput`, where the OTP boxes
-/// themselves glide smoothly upward on focus, settle cleanly when filled
-/// (constant 58px vertical slot so the layout never jitters), and morph
-/// border radius & tint cleanly across Light and Warm Dark Mode.
+/// 6-digit LTR OTP input built with `pinput`, featuring:
+/// - Zero-jitter waving-box motion inside a fixed `58px` vertical slot
+/// - `material_ui`-native `AdaptiveTextSelectionToolbar` & `selectionControls`
+///   so long-press Paste works cleanly on Android without legacy Overlay errors
+/// - Explicit user-triggered clipboard paste (long-press Paste, keyboard paste,
+///   or 1-tap "لصق الرمز من الحافظة" button — never auto-grabs stale clipboard)
+/// - Auto-completion callback (`onCompleted`) on typing or pasting the 6th digit
 class OtpCodeInput extends StatefulWidget {
   /// Creates an [OtpCodeInput].
   const OtpCodeInput({
@@ -50,6 +72,7 @@ class OtpCodeInput extends StatefulWidget {
     this.enabled = true,
     this.hasError = false,
     this.errorText,
+    this.showPasteAction = true,
     this.onChanged,
     this.onCompleted,
   });
@@ -58,6 +81,7 @@ class OtpCodeInput extends StatefulWidget {
   final bool enabled;
   final bool hasError;
   final String? errorText;
+  final bool showPasteAction;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onCompleted;
 
@@ -65,19 +89,61 @@ class OtpCodeInput extends StatefulWidget {
   State<OtpCodeInput> createState() => OtpCodeInputState();
 }
 
-/// Public state allowing parent screens to clear or refocus the OTP field.
+/// Public state allowing parent screens to clear, paste, or refocus the OTP field.
 class OtpCodeInputState extends State<OtpCodeInput> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode();
+  String? _pasteFeedback;
 
   /// Current normalized OTP code.
   String get currentCode => _controller.text;
 
   /// Clears the OTP input and returns focus to the field.
-  void clear() {
+  void clear({bool requestFocus = true}) {
     _controller.clear();
+    if (_pasteFeedback != null) {
+      setState(() {
+        _pasteFeedback = null;
+      });
+    }
     widget.onChanged?.call('');
-    _focusNode.requestFocus();
+    if (requestFocus) {
+      _focusNode.requestFocus();
+    }
+  }
+
+  /// Applies a raw typed or pasted OTP string cleanly into `Pinput`.
+  bool applyPastedText(String raw) {
+    if (!widget.enabled) return false;
+    final extracted = extractOtpDigits(raw, length: widget.length);
+    if (extracted.isEmpty) return false;
+
+    if (_pasteFeedback != null) {
+      setState(() {
+        _pasteFeedback = null;
+      });
+    }
+
+    _controller.value = TextEditingValue(
+      text: extracted,
+      selection: TextSelection.collapsed(offset: extracted.length),
+    );
+    return true;
+  }
+
+  /// Reads the system clipboard and pastes any numeric OTP digits into `Pinput`.
+  Future<void> pasteFromClipboard() async {
+    if (!widget.enabled) return;
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+
+    final raw = data?.text ?? '';
+    final applied = applyPastedText(raw);
+    if (!applied) {
+      setState(() {
+        _pasteFeedback = 'لا يوجد رمز رقمي في الحافظة حالياً';
+      });
+    }
   }
 
   @override
@@ -205,8 +271,8 @@ class OtpCodeInputState extends State<OtpCodeInput> {
                       enabled: widget.enabled,
                       forceErrorState: showError,
                       keyboardType: TextInputType.number,
-                      inputFormatters: const <TextInputFormatter>[
-                        _ArabicDigitsInputFormatter(),
+                      inputFormatters: <TextInputFormatter>[
+                        _ArabicDigitsInputFormatter(length: widget.length),
                       ],
                       separatorBuilder: (_) => const SizedBox(width: gap),
                       defaultPinTheme: defaultPinTheme,
@@ -215,6 +281,35 @@ class OtpCodeInputState extends State<OtpCodeInput> {
                       errorPinTheme: errorPinTheme,
                       disabledPinTheme: disabledPinTheme,
                       hapticFeedbackType: HapticFeedbackType.lightImpact,
+                      selectionControls: materialTextSelectionHandleControls,
+                      contextMenuBuilder:
+                          (
+                            BuildContext menuContext,
+                            EditableTextState editableTextState,
+                          ) {
+                            return AdaptiveTextSelectionToolbar.buttonItems(
+                              anchors: editableTextState.contextMenuAnchors,
+                              buttonItems: <ContextMenuButtonItem>[
+                                ContextMenuButtonItem(
+                                  label: 'لصق الرمز',
+                                  type: ContextMenuButtonType.paste,
+                                  onPressed: () {
+                                    editableTextState.hideToolbar();
+                                    pasteFromClipboard();
+                                  },
+                                ),
+                                if (_controller.text.isNotEmpty)
+                                  ContextMenuButtonItem(
+                                    label: 'مسح',
+                                    type: ContextMenuButtonType.cut,
+                                    onPressed: () {
+                                      editableTextState.hideToolbar();
+                                      clear();
+                                    },
+                                  ),
+                              ],
+                            );
+                          },
                       showCursor: true,
                       cursor: Container(
                         width: 2,
@@ -231,7 +326,14 @@ class OtpCodeInputState extends State<OtpCodeInput> {
                           ? Duration.zero
                           : const Duration(milliseconds: 260),
                       animationCurve: Curves.easeOutCubic,
-                      onChanged: widget.onChanged,
+                      onChanged: (String value) {
+                        if (_pasteFeedback != null) {
+                          setState(() {
+                            _pasteFeedback = null;
+                          });
+                        }
+                        widget.onChanged?.call(value);
+                      },
                       onCompleted: widget.onCompleted,
                     ),
                   ),
@@ -242,6 +344,40 @@ class OtpCodeInputState extends State<OtpCodeInput> {
             return Center(child: pinField);
           },
         ),
+        if (widget.showPasteAction) ...[
+          const SizedBox(height: 10),
+          Center(
+            child: TextButton.icon(
+              key: const Key('otp_paste_btn'),
+              onPressed: widget.enabled ? pasteFromClipboard : null,
+              style: TextButton.styleFrom(
+                foregroundColor: colors.primaryAccent,
+                backgroundColor: colors.primaryTint,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                minimumSize: const Size(44, 40),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(
+                    AppConstants.buttonRadius,
+                  ),
+                  side: BorderSide(color: colors.border),
+                ),
+              ),
+              icon: const Icon(Icons.content_paste_rounded, size: 17),
+              label: const Text('لصق الرمز من الحافظة'),
+            ),
+          ),
+        ],
+        if (_pasteFeedback != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            _pasteFeedback!,
+            textAlign: TextAlign.center,
+            style: AppTextStyles.caption.copyWith(color: colors.textSecondary),
+          ),
+        ],
         if (widget.errorText != null && widget.errorText!.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(

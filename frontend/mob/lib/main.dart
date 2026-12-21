@@ -78,7 +78,11 @@ class _MyAppState extends State<MyApp> {
         onUnauthorized: () => controller.handleSessionExpired(),
       );
       final repository =
-          widget.authRepository ?? RemoteAuthRepository(apiClient: apiClient);
+          widget.authRepository ??
+          RemoteAuthRepository(
+            apiClient: apiClient,
+            endpoints: AuthEndpointConfig.herafy,
+          );
       controller = AuthController(repository: repository, storage: storage);
       _authController = controller;
       _authController.restoreSession();

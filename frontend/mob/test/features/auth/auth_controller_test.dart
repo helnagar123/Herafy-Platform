@@ -19,42 +19,48 @@ import 'package:flutter_application_1/features/auth/models/user_role.dart';
 class _MockAuthRepository extends Mock implements AuthRepository {}
 
 void main() {
-  const clientSession = AuthSession(
+  final clientSession = AuthSession(
     accessToken: 'jwt-client-123',
-    refreshToken: 'ref-client-456',
-    user: AuthUser(id: 'client-1', phone: '01019482731', role: UserRole.client),
+    expiresAt: DateTime.utc(2099, 1, 1),
+    user: const AuthUser(
+      id: 'client-1',
+      email: 'ahmed@herafy.eg',
+      fullName: 'أحمد حسن',
+      role: UserRole.client,
+    ),
   );
 
   setUpAll(() {
     registerFallbackValue(
-      const LoginRequest(phone: '01019482731', password: 'Password1'),
+      const LoginRequest(email: 'ahmed@herafy.eg', password: 'Password1'),
     );
     registerFallbackValue(
       const RegisterRequest(
-        role: UserRole.client,
-        phone: '01019482731',
+        fullName: 'أحمد حسن',
+        email: 'ahmed@herafy.eg',
+        phoneNumber: '01019482731',
         password: 'Password1',
+        role: UserRole.client,
       ),
     );
     registerFallbackValue(
-      const OtpVerifyRequest(
-        phone: '01019482731',
-        code: '123456',
-        purpose: OtpPurpose.registration,
-      ),
+      const ConfirmEmailRequest(email: 'ahmed@herafy.eg', code: '123456'),
     );
     registerFallbackValue(
-      const ResendOtpRequest(
-        phone: '01019482731',
-        purpose: OtpPurpose.registration,
-      ),
+      const ResendConfirmationRequest(email: 'ahmed@herafy.eg'),
     );
-    registerFallbackValue(const ForgotPasswordRequest(phone: '01019482731'));
+    registerFallbackValue(
+      const ForgotPasswordRequest(email: 'ahmed@herafy.eg'),
+    );
+    registerFallbackValue(
+      const VerifyResetCodeRequest(email: 'ahmed@herafy.eg', code: '123456'),
+    );
     registerFallbackValue(
       const ResetPasswordRequest(
-        phone: '01019482731',
-        resetToken: 'reset-tok',
-        newPassword: 'Password2',
+        email: 'ahmed@herafy.eg',
+        code: '123456',
+        newPassword: 'NewPassword1',
+        confirmPassword: 'NewPassword1',
       ),
     );
   });
@@ -78,27 +84,64 @@ void main() {
     controller.dispose();
   });
 
-  group('Session restoration', () {
+  group('Session restoration with GET /api/auth/me', () {
     test('transitions to unauthenticated when storage is empty', () async {
       await controller.restoreSession();
       expect(controller.state.status, AuthStatus.unauthenticated);
       expect(controller.state.session, isNull);
     });
 
-    test('restores persisted session into authenticated state', () async {
+    test('validates stored JWT via /api/auth/me and refreshes user', () async {
       await storage.writeString(
         AppConstants.authSessionStorageKey,
         jsonEncode(clientSession.toJson()),
       );
+      const refreshedUser = AuthUser(
+        id: 'client-1',
+        email: 'ahmed@herafy.eg',
+        fullName: 'أحمد حسن المحدّث',
+        role: UserRole.client,
+      );
+      when(() => repository.getCurrentUser()).thenAnswer((_) async {
+        // Verify Bearer token is exposed during restore call.
+        expect(controller.accessToken, 'jwt-client-123');
+        return refreshedUser;
+      });
 
       await controller.restoreSession();
 
       expect(controller.state.status, AuthStatus.authenticated);
-      expect(controller.state.session, clientSession);
+      expect(controller.state.session?.user, refreshedUser);
       expect(controller.accessToken, 'jwt-client-123');
     });
 
-    test('clears corrupt stored payload and becomes unauthenticated', () async {
+    test(
+      'clears storage and emits sessionExpired when /me returns 401',
+      () async {
+        await storage.writeString(
+          AppConstants.authSessionStorageKey,
+          jsonEncode(clientSession.toJson()),
+        );
+        when(() => repository.getCurrentUser()).thenThrow(
+          const ApiException(
+            'Unauthorized',
+            statusCode: 401,
+            type: ApiErrorType.unauthorized,
+          ),
+        );
+
+        await controller.restoreSession();
+
+        expect(controller.state.status, AuthStatus.unauthenticated);
+        expect(controller.state.failure?.kind, AuthErrorKind.sessionExpired);
+        expect(
+          await storage.readString(AppConstants.authSessionStorageKey),
+          isNull,
+        );
+      },
+    );
+
+    test('clears corrupt stored payload cleanly', () async {
       await storage.writeString(
         AppConstants.authSessionStorageKey,
         '{corrupt-json',
@@ -115,87 +158,92 @@ void main() {
   });
 
   group('Login & duplicate submission protection', () {
-    test(
-      'authenticates, normalizes Arabic digits, and persists session',
-      () async {
-        when(() => repository.login(any())).thenAnswer(
-          (_) async => const AuthOperationResult(session: clientSession),
-        );
+    test('authenticates, normalizes email, and persists session', () async {
+      when(() => repository.login(any()))
+          .thenAnswer((_) async => clientSession);
 
-        final ok = await controller.login(
-          phone: '٠١٠١٩٤٨٢٧٣١',
-          password: 'Password1',
-        );
+      final ok = await controller.login(
+        email: '  Ahmed@Herafy.EG ',
+        password: 'Password1',
+      );
 
-        expect(ok, isTrue);
-        expect(controller.state.isAuthenticated, isTrue);
-        expect(controller.state.session, clientSession);
-        expect(
-          await storage.readString(AppConstants.authSessionStorageKey),
-          isNotNull,
-        );
+      expect(ok, isTrue);
+      expect(controller.state.isAuthenticated, isTrue);
+      expect(controller.state.session, clientSession);
 
-        final captured =
-            verify(() => repository.login(captureAny())).captured.single
-                as LoginRequest;
-        expect(captured.phone, '01019482731');
-      },
-    );
+      final captured =
+          verify(() => repository.login(captureAny())).captured.single
+              as LoginRequest;
+      expect(captured.email, 'ahmed@herafy.eg');
+    });
 
     test(
       'blocks duplicate concurrent login submissions while loading',
       () async {
-        final completer = Completer<AuthOperationResult>();
+        final completer = Completer<AuthSession>();
         when(() => repository.login(any())).thenAnswer((_) => completer.future);
 
         final firstCall = controller.login(
-          phone: '01019482731',
+          email: 'ahmed@herafy.eg',
           password: 'Password1',
         );
         expect(controller.state.isLoading, isTrue);
 
         final secondResult = await controller.login(
-          phone: '01019482731',
+          email: 'ahmed@herafy.eg',
           password: 'Password1',
         );
         expect(secondResult, isFalse);
 
-        completer.complete(const AuthOperationResult(session: clientSession));
+        completer.complete(clientSession);
         expect(await firstCall, isTrue);
         verify(() => repository.login(any())).called(1);
       },
     );
 
-    test(
-      'maps phoneNotVerified failure with phoneForAction for recovery',
-      () async {
-        when(() => repository.login(any())).thenThrow(
-          const ApiException(
-            'Phone not verified',
-            statusCode: 403,
-            type: ApiErrorType.forbidden,
-            errorCode: 'PHONE_NOT_VERIFIED',
-          ),
-        );
+    test('maps 401 unconfirmed email to emailNotVerified and recovers into OTP on 429 Retry-After', () async {
+      when(() => repository.login(any())).thenThrow(
+        const ApiException(
+          'Email is not confirmed. Please confirm your email before logging in.',
+          statusCode: 401,
+          type: ApiErrorType.unauthorized,
+        ),
+      );
+      when(() => repository.resendConfirmation(any())).thenThrow(
+        const ApiException(
+          'Please wait 37 seconds.',
+          statusCode: 429,
+          type: ApiErrorType.rateLimited,
+          retryAfterSeconds: 37,
+        ),
+      );
 
-        final ok = await controller.login(
-          phone: '01019482731',
-          password: 'Password1',
-        );
+      final ok = await controller.login(
+        email: 'ahmed@herafy.eg',
+        password: 'Password1',
+      );
+      expect(ok, isFalse);
+      expect(controller.state.failure?.kind, AuthErrorKind.emailNotVerified);
+      expect(controller.state.failure?.emailForAction, 'ahmed@herafy.eg');
 
-        expect(ok, isFalse);
-        expect(controller.state.failure?.kind, AuthErrorKind.phoneNotVerified);
-        expect(controller.state.failure?.phoneForAction, '01019482731');
-      },
-    );
+      // Clicking recovery CTA during cooldown opens OTP screen synced to 37s.
+      final recovered = await controller.initiateEmailVerification(
+        'ahmed@herafy.eg',
+      );
+      expect(recovered, isTrue);
+      expect(controller.state.hasPendingOtp, isTrue);
+      expect(controller.state.otpResendSecondsRemaining, 37);
+    });
   });
 
-  group('Registration, OTP verification & resend countdown', () {
+  group('Registration, Email OTP verification & resend countdown', () {
     test('rejects Administrator registration on mobile', () async {
       final ok = await controller.register(
-        role: UserRole.administrator,
-        phone: '01019482731',
+        fullName: 'Admin',
+        email: 'admin@herafy.eg',
+        phoneNumber: '01019482731',
         password: 'Password1',
+        role: UserRole.administrator,
       );
 
       expect(ok, isFalse);
@@ -203,95 +251,208 @@ void main() {
       verifyZeroInteractions(repository);
     });
 
+    test('registers Craftsman, counts down OTP timer, resends at 0, and confirms email', () async {
+      when(() => repository.register(any())).thenAnswer(
+        (_) async => const RegisterResponse(
+          message: 'Registration successful.',
+          email: 'mohamed@herafy.eg',
+        ),
+      );
+      when(() => repository.resendConfirmation(any()))
+          .thenAnswer((_) async => 'Confirmation code sent.');
+      when(() => repository.confirmEmail(any()))
+          .thenAnswer((_) async => 'Email confirmed successfully.');
+
+      final registered = await controller.register(
+        fullName: 'محمد علي',
+        email: 'Mohamed@Herafy.eg',
+        phoneNumber: '٠١١١٢٣٤٥٦٧٨',
+        password: 'Password1',
+        role: UserRole.serviceProvider,
+      );
+
+      expect(registered, isTrue);
+      expect(controller.state.hasPendingOtp, isTrue);
+      expect(controller.state.pendingVerification?.email, 'mohamed@herafy.eg');
+      expect(controller.state.otpResendSecondsRemaining, 2);
+
+      final req =
+          verify(() => repository.register(captureAny())).captured.single
+              as RegisterRequest;
+      expect(req.role, UserRole.serviceProvider);
+      expect(req.toJson()['role'], 'Craftsman');
+      expect(req.phoneNumber, '01112345678');
+
+      // Resend blocked while cooldown > 0.
+      expect(await controller.resendConfirmationOtp(), isFalse);
+      verifyNever(() => repository.resendConfirmation(any()));
+
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(controller.state.otpResendSecondsRemaining, 0);
+
+      expect(await controller.resendConfirmationOtp(), isTrue);
+      expect(controller.state.otpResendSecondsRemaining, 2);
+      verify(() => repository.resendConfirmation(any())).called(1);
+
+      // Confirm email normalizes Arabic digits and transitions to Login info notice.
+      final confirmed = await controller.verifyEmailOtp('٤٨٢٩١٠');
+      expect(confirmed, isTrue);
+      expect(controller.state.hasPendingOtp, isFalse);
+      expect(controller.state.infoMessage, isNotNull);
+      expect(controller.state.prefilledEmail, 'mohamed@herafy.eg');
+    });
+  });
+
+  group('Forgot Password -> Verified 2-Stage Reset Password flow', () {
     test(
-      'registers Provider, counts down OTP timer, resends at 0, and verifies',
+      'rejects invalid reset code on Stage 1, unlocks Stage 2 on 200, keeps Stage 2 on weak password, and completes reset',
       () async {
+        when(() => repository.requestPasswordReset(any()))
+            .thenAnswer((_) async => 'Received');
         when(
-          () => repository.register(any()),
-        ).thenAnswer((_) async => const AuthOperationResult(requiresOtp: true));
-        when(() => repository.resendOtp(any())).thenAnswer((_) async {});
-        const providerSession = AuthSession(
-          accessToken: 'jwt-prov',
-          user: AuthUser(
-            id: 'prov-1',
-            phone: '01024859120',
-            role: UserRole.serviceProvider,
+          () => repository.verifyResetCode(
+            any(
+              that: isA<VerifyResetCodeRequest>().having(
+                (VerifyResetCodeRequest r) => r.code,
+                'code',
+                '000000',
+              ),
+            ),
+          ),
+        ).thenThrow(
+          const ApiException(
+            'Invalid or expired reset code.',
+            statusCode: 400,
+            type: ApiErrorType.validation,
           ),
         );
-        when(() => repository.verifyOtp(any())).thenAnswer(
-          (_) async => const AuthOperationResult(session: providerSession),
+        when(
+          () => repository.verifyResetCode(
+            any(
+              that: isA<VerifyResetCodeRequest>().having(
+                (VerifyResetCodeRequest r) => r.code,
+                'code',
+                '482910',
+              ),
+            ),
+          ),
+        ).thenAnswer((_) async => 'Reset code is valid.');
+        when(
+          () => repository.resetPassword(
+            any(
+              that: isA<ResetPasswordRequest>().having(
+                (ResetPasswordRequest r) => r.newPassword,
+                'newPassword',
+                'weakpass1',
+              ),
+            ),
+          ),
+        ).thenThrow(
+          const ApiException(
+            "Passwords must have at least one uppercase ('A'-'Z').",
+            statusCode: 400,
+            type: ApiErrorType.validation,
+          ),
+        );
+        when(
+          () => repository.resetPassword(
+            any(
+              that: isA<ResetPasswordRequest>().having(
+                (ResetPasswordRequest r) => r.newPassword,
+                'newPassword',
+                'NewPassword1',
+              ),
+            ),
+          ),
+        ).thenAnswer((_) async => 'Password has been reset successfully.');
+
+        expect(await controller.requestPasswordReset('ahmed@herafy.eg'), isTrue);
+        expect(controller.state.canResetPassword, isTrue);
+        expect(controller.state.hasVerifiedResetCode, isFalse);
+
+        // Wrong code stays on Stage 1.
+        expect(await controller.verifyResetCode('000000'), isFalse);
+        expect(controller.state.hasVerifiedResetCode, isFalse);
+        expect(controller.state.failure?.kind, AuthErrorKind.otpInvalid);
+
+        // Valid code (Arabic digits normalized) unlocks Stage 2.
+        expect(await controller.verifyResetCode('٤٨٢٩١٠'), isTrue);
+        expect(controller.state.hasVerifiedResetCode, isTrue);
+        expect(controller.state.verifiedResetCode, '482910');
+
+        // Weak password rejection preserves verifiedResetCode so user retries on Stage 2.
+        expect(
+          await controller.resetPassword(
+            newPassword: 'weakpass1',
+            confirmPassword: 'weakpass1',
+          ),
+          isFalse,
+        );
+        expect(controller.state.hasVerifiedResetCode, isTrue);
+        expect(controller.state.failure?.kind, AuthErrorKind.generic);
+
+        // Strong password succeeds using stored verifiedResetCode.
+        expect(
+          await controller.resetPassword(
+            newPassword: 'NewPassword1',
+            confirmPassword: 'NewPassword1',
+          ),
+          isTrue,
+        );
+        expect(controller.state.passwordResetCompleted, isTrue);
+        expect(controller.state.canResetPassword, isFalse);
+        expect(controller.state.hasVerifiedResetCode, isFalse);
+
+        final capturedReset = verify(
+          () => repository.resetPassword(captureAny()),
+        ).captured;
+        final finalReq = capturedReset.last as ResetPasswordRequest;
+        expect(finalReq.code, '482910');
+        expect(finalReq.confirmPassword, 'NewPassword1');
+
+        controller.acknowledgePasswordResetSuccess();
+        expect(controller.state.passwordResetCompleted, isFalse);
+      },
+    );
+
+    test(
+      'returns from Stage 2 to Stage 1 if reset-password reports expired or invalid OTP',
+      () async {
+        when(() => repository.requestPasswordReset(any()))
+            .thenAnswer((_) async => 'Received');
+        when(() => repository.verifyResetCode(any()))
+            .thenAnswer((_) async => 'Reset code is valid.');
+        when(() => repository.resetPassword(any())).thenThrow(
+          const ApiException(
+            'Invalid or expired reset code.',
+            statusCode: 400,
+            type: ApiErrorType.validation,
+          ),
         );
 
-        final registered = await controller.register(
-          role: UserRole.serviceProvider,
-          phone: '01024859120',
-          password: 'Password1',
+        expect(await controller.requestPasswordReset('ahmed@herafy.eg'), isTrue);
+        expect(await controller.verifyResetCode('482910'), isTrue);
+        expect(controller.state.hasVerifiedResetCode, isTrue);
+
+        expect(
+          await controller.resetPassword(
+            newPassword: 'NewPassword1',
+            confirmPassword: 'NewPassword1',
+          ),
+          isFalse,
         );
-
-        expect(registered, isTrue);
-        expect(controller.state.hasPendingOtp, isTrue);
-        expect(controller.state.otpResendSecondsRemaining, 2);
-
-        // Resend blocked while cooldown > 0.
-        expect(await controller.resendOtp(), isFalse);
-        verifyNever(() => repository.resendOtp(any()));
-
-        // Wait for countdown to reach 0.
-        await Future<void>.delayed(const Duration(milliseconds: 80));
-        expect(controller.state.otpResendSecondsRemaining, 0);
-
-        // Resend succeeds and resets cooldown.
-        expect(await controller.resendOtp(), isTrue);
-        expect(controller.state.otpResendSecondsRemaining, 2);
-        verify(() => repository.resendOtp(any())).called(1);
-
-        // Verify OTP completes authentication.
-        final verified = await controller.verifyOtp('٤٨٢٩١٠');
-        expect(verified, isTrue);
-        expect(controller.state.isAuthenticated, isTrue);
-        expect(controller.state.currentRole, UserRole.serviceProvider);
-        expect(controller.state.hasPendingOtp, isFalse);
+        expect(controller.state.hasVerifiedResetCode, isFalse);
+        expect(controller.state.failure?.kind, AuthErrorKind.otpInvalid);
       },
     );
   });
 
-  group('Forgot Password -> OTP -> Reset Password flow', () {
-    test('completes full password reset lifecycle', () async {
-      when(() => repository.requestPasswordReset(any()))
-          .thenAnswer((_) async {});
-      when(() => repository.verifyOtp(any())).thenAnswer(
-        (_) async => const AuthOperationResult(resetToken: 'reset-tok-99'),
-      );
-      when(() => repository.resetPassword(any())).thenAnswer((_) async {});
+  group('Stateless Logout & 401 session expiry', () {
+    test('logout clears storage and resets state', () async {
+      when(() => repository.login(any()))
+          .thenAnswer((_) async => clientSession);
 
-      expect(await controller.requestPasswordReset('01019482731'), isTrue);
-      expect(
-        controller.state.pendingVerification?.purpose,
-        OtpPurpose.passwordReset,
-      );
-
-      expect(await controller.verifyOtp('482910'), isTrue);
-      expect(controller.state.canResetPassword, isTrue);
-      expect(controller.state.passwordResetToken, 'reset-tok-99');
-
-      expect(await controller.resetPassword('NewPass123'), isTrue);
-      expect(controller.state.passwordResetCompleted, isTrue);
-      expect(controller.state.canResetPassword, isFalse);
-
-      controller.acknowledgePasswordResetSuccess();
-      expect(controller.state.passwordResetCompleted, isFalse);
-    });
-  });
-
-  group('Logout & 401 session expiry', () {
-    test('logout clears storage even when remote call fails offline', () async {
-      when(() => repository.login(any())).thenAnswer(
-        (_) async => const AuthOperationResult(session: clientSession),
-      );
-      when(() => repository.logout(refreshToken: any(named: 'refreshToken')))
-          .thenThrow(const ApiException('offline', type: ApiErrorType.network));
-
-      await controller.login(phone: '01019482731', password: 'Password1');
+      await controller.login(email: 'ahmed@herafy.eg', password: 'Password1');
       expect(controller.state.isAuthenticated, isTrue);
 
       await controller.logout();
@@ -307,11 +468,10 @@ void main() {
     test(
       'handleSessionExpired clears storage and exposes sessionExpired banner',
       () async {
-        when(() => repository.login(any())).thenAnswer(
-          (_) async => const AuthOperationResult(session: clientSession),
-        );
+        when(() => repository.login(any()))
+            .thenAnswer((_) async => clientSession);
 
-        await controller.login(phone: '01019482731', password: 'Password1');
+        await controller.login(email: 'ahmed@herafy.eg', password: 'Password1');
         await controller.handleSessionExpired();
 
         expect(controller.state.status, AuthStatus.unauthenticated);

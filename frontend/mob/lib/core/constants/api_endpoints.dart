@@ -1,7 +1,4 @@
-/// Centralized API base URL configuration and known endpoint paths.
-///
-/// Backend Auth endpoint paths are intentionally NOT fabricated here because
-/// the Herafy Backend Auth API contract has not been published yet.
+/// Centralized API base URL configuration and authoritative Backend Auth paths.
 abstract final class ApiEndpoints {
   /// Configurable base API URL provided via `--dart-define=API_BASE_URL=...`.
   ///
@@ -15,4 +12,14 @@ abstract final class ApiEndpoints {
 
   /// Health check endpoint.
   static const String health = '/health';
+
+  /// Module 1 — Authentication & Authorization (`Herafy.API`).
+  static const String authRegister = '/api/auth/register';
+  static const String authConfirmEmail = '/api/auth/confirm-email';
+  static const String authResendConfirmation = '/api/auth/resend-confirmation';
+  static const String authLogin = '/api/auth/login';
+  static const String authMe = '/api/auth/me';
+  static const String authForgotPassword = '/api/auth/forgot-password';
+  static const String authVerifyResetCode = '/api/auth/verify-reset-code';
+  static const String authResetPassword = '/api/auth/reset-password';
 }

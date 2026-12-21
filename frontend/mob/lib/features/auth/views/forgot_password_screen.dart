@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,8 +12,8 @@ import 'package:flutter_application_1/features/auth/controllers/auth_controller.
 import 'package:flutter_application_1/features/auth/widgets/auth_failure_banner.dart';
 import 'package:flutter_application_1/features/auth/widgets/auth_header.dart';
 
-/// Forgot Password screen with Creative Arch Header, Curtain Reveal, and
-/// Light / Warm Dark Mode support.
+/// Forgot Password screen aligned with `POST /api/auth/forgot-password`
+/// (email-based reset OTP) transitioning directly to unified `ResetPasswordScreen`.
 class ForgotPasswordScreen extends StatefulWidget {
   /// Creates a [ForgotPasswordScreen].
   const ForgotPasswordScreen({
@@ -32,11 +31,11 @@ class ForgotPasswordScreen extends StatefulWidget {
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _phoneController = TextEditingController();
+  final _emailController = TextEditingController();
 
   @override
   void dispose() {
-    _phoneController.dispose();
+    _emailController.dispose();
     super.dispose();
   }
 
@@ -45,12 +44,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final succeeded = await widget.controller.requestPasswordReset(
-      _phoneController.text,
+      _emailController.text,
     );
 
     if (!mounted || !succeeded) return;
-    if (widget.controller.state.hasPendingOtp) {
-      context.push(AppRoutes.otpVerification);
+    if (widget.controller.state.canResetPassword) {
+      context.push(AppRoutes.resetPassword);
     }
   }
 
@@ -85,7 +84,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   icon: Icons.vpn_key_outlined,
                   stepLabel: 'استعادة الحساب',
                   title: 'استعادة كلمة المرور',
-                  subtitle: 'أدخل رقم الهاتف المسجل في حسابك لإرسال رمز تحقق SMS وإعادة تعيين كلمة المرور.',
+                  subtitle: 'أدخل البريد الإلكتروني المسجل في حسابك لإرسال رمز تحقق وإعادة تعيين كلمة المرور.',
                   onBack: isLoading ? null : _backToLogin,
                   onToggleTheme: widget.onToggleTheme,
                 ),
@@ -125,34 +124,26 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                           ],
                                           AppTextField(
                                             key: const Key(
-                                              'forgot_phone_field',
+                                              'forgot_email_field',
                                             ),
-                                            label: 'رقم الهاتف المسجل',
-                                            controller: _phoneController,
+                                            label: 'البريد الإلكتروني المسجل',
+                                            controller: _emailController,
                                             isRequired: true,
                                             forceLtr: true,
                                             enabled: !isLoading,
-                                            hintText: '01012345678',
-                                            prefixIcon: Icons.phone_outlined,
-                                            keyboardType: TextInputType.phone,
+                                            hintText: 'name@example.com',
+                                            prefixIcon: Icons.email_outlined,
+                                            keyboardType:
+                                                TextInputType.emailAddress,
                                             textInputAction:
                                                 TextInputAction.done,
-                                            maxLength: 11,
-                                            inputFormatters: <TextInputFormatter>[
-                                              FilteringTextInputFormatter.allow(
-                                                RegExp(r'[0-9٠-٩۰-۹]'),
-                                              ),
-                                            ],
                                             autofillHints: const <String>[
-                                              AutofillHints.telephoneNumber,
+                                              AutofillHints.email,
                                             ],
                                             errorText: failure?.firstFieldError(
-                                              const <String>[
-                                                'phone',
-                                                'phoneNumber',
-                                              ],
+                                              const <String>['email', 'Email'],
                                             ),
-                                            validator: Validators.egyptianPhone,
+                                            validator: Validators.email,
                                             onChanged: (_) =>
                                                 widget.controller.clearError(),
                                             onFieldSubmitted: (_) => _submit(),

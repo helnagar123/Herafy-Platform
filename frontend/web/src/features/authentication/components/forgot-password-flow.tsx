@@ -151,7 +151,13 @@ export function ForgotPasswordFlow() {
       }, 300);
     } catch (error) {
       setResetSubmitState("error");
-      if (error instanceof ApiClientError && error.code === "OTP_INVALID") {
+      if (
+        error instanceof ApiClientError &&
+        (error.code === "OTP_INVALID" ||
+          error.code === "OTP_EXPIRED" ||
+          error.code === "RATE_LIMITED")
+      ) {
+        setOtpCode("");
         setOtpError(error);
         setResetSubmitState("idle");
         setStep("otp");
@@ -185,6 +191,7 @@ export function ForgotPasswordFlow() {
             <button
               type="button"
               onClick={() => {
+                setOtpCode("");
                 setOtpError(null);
                 emailForm.reset({ email: email || authDraftStorage.getForgotDraft().email });
                 setStep("email");
@@ -277,6 +284,8 @@ export function ForgotPasswordFlow() {
         <button
           type="button"
           onClick={() => {
+            setOtpCode("");
+            setOtpError(null);
             setStep("otp");
           }}
           className="text-center text-sm font-medium text-text-secondary hover:text-primary [.auth-scenic_&]:text-white/85 [.auth-scenic_&]:hover:text-[#F1A37F] cursor-pointer"

@@ -12,6 +12,7 @@ import {
   useConfirmEmailMutation,
   useForgotPasswordMutation,
   useResendConfirmationMutation,
+  useVerifyResetCodeMutation,
 } from "../hooks/use-auth-mutations";
 import {
   notifyAuthError,
@@ -42,6 +43,7 @@ export function OtpVerificationCard({
   const confirmEmailMutation = useConfirmEmailMutation();
   const resendConfirmationMutation = useResendConfirmationMutation();
   const forgotPasswordMutation = useForgotPasswordMutation();
+  const verifyResetCodeMutation = useVerifyResetCodeMutation();
 
   const [code, setCode] = React.useState("");
   const [otpStatus, setOtpStatus] = React.useState<
@@ -123,19 +125,23 @@ export function OtpVerificationCard({
       }
 
       setServerError(null);
-
-      if (purpose === "password_reset") {
-        setOtpStatus("success");
-        toast.success("تم استلام الرمز، جاري الانتقال لتعيين كلمة المرور");
-        setTimeout(() => {
-          onVerified(enteredCode);
-        }, 300);
-        return;
-      }
-
       setOtpStatus("verifying");
 
       try {
+        if (purpose === "password_reset") {
+          await verifyResetCodeMutation.mutateAsync({
+            email,
+            code: enteredCode,
+          });
+
+          setOtpStatus("success");
+          toast.success("تم التحقق من الرمز، جاري الانتقال لتعيين كلمة المرور");
+          setTimeout(() => {
+            onVerified(enteredCode);
+          }, 450);
+          return;
+        }
+
         await confirmEmailMutation.mutateAsync({
           email,
           code: enteredCode,
@@ -159,7 +165,15 @@ export function OtpVerificationCard({
         });
       }
     },
-    [email, otpStatus, purpose, confirmEmailMutation, handleResend, onVerified],
+    [
+      email,
+      otpStatus,
+      purpose,
+      confirmEmailMutation,
+      verifyResetCodeMutation,
+      handleResend,
+      onVerified,
+    ],
   );
 
   const handleCodeChange = (nextCode: string) => {
@@ -181,7 +195,11 @@ export function OtpVerificationCard({
       </div>
 
       <CardHeader className="items-center text-center">
-        <CardTitle className="text-xl sm:text-2xl">تأكيد البريد الإلكتروني</CardTitle>
+        <CardTitle className="text-xl sm:text-2xl">
+          {purpose === "password_reset"
+            ? "تأكيد رمز الاستعادة"
+            : "تأكيد البريد الإلكتروني"}
+        </CardTitle>
         <CardDescription className="text-center">
           أرسلنا رمز تحقق مكون من 6 أرقام إلى البريد الإلكتروني{" "}
           <span dir="ltr" className="font-semibold text-text-primary">
@@ -195,7 +213,7 @@ export function OtpVerificationCard({
           message={
             purpose === "registration"
               ? "تم تأكيد البريد الإلكتروني بنجاح"
-              : "تم استلام الرمز، جاري الانتقال لتعيين كلمة المرور"
+              : "تم التحقق من الرمز، جاري الانتقال لتعيين كلمة المرور"
           }
         />
       ) : (

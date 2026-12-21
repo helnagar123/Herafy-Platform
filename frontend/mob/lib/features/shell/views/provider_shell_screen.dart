@@ -8,12 +8,14 @@ class ProviderShellScreen extends StatelessWidget {
   /// Creates a [ProviderShellScreen].
   const ProviderShellScreen({
     super.key,
-    required this.userPhone,
+    required this.userEmail,
     required this.onLogout,
+    this.userPhone = '',
     this.userDisplayName,
     this.onToggleTheme,
   });
 
+  final String userEmail;
   final String userPhone;
   final String? userDisplayName;
   final VoidCallback onLogout;
@@ -57,6 +59,7 @@ class ProviderShellScreen extends StatelessWidget {
     return RoleShellScaffold(
       key: const Key('provider_shell_scaffold'),
       roleLabel: 'حساب مقدم خدمة',
+      userEmail: userEmail,
       userPhone: userPhone,
       userDisplayName: userDisplayName,
       items: _tabs,

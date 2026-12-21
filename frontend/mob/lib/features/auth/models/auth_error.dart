@@ -1,10 +1,11 @@
 import 'package:flutter_application_1/core/services/api_client.dart';
 
-/// Categorized authentication error scenarios aligned with the 7 approved
-/// error states in the Herafy Auth Design Reference (`design.md` §7.2).
+/// Categorized authentication error scenarios mapped from real `Herafy.API`
+/// `ProblemDetails` / `ValidationProblemDetails` responses and network states.
 enum AuthErrorKind {
   invalidCredentials,
-  phoneNotVerified,
+  emailNotVerified,
+  conflict,
   otpInvalid,
   otpExpired,
   rateLimited,
@@ -23,159 +24,240 @@ class AuthFailure {
     required this.title,
     required this.message,
     this.fieldErrors = const <String, List<String>>{},
-    this.phoneForAction,
+    this.emailForAction,
+    this.retryAfterSeconds,
   });
 
-  /// Maps an [ApiException] into one of the approved Herafy [AuthFailure] states.
+  /// Maps an [ApiException] from `Herafy.API` into a user-friendly [AuthFailure].
   factory AuthFailure.fromApiException(
     ApiException exception, {
-    String? phoneForAction,
+    String? emailForAction,
     bool isOtpContext = false,
+    bool isResetContext = false,
   }) {
-    final code = exception.errorCode?.trim().toUpperCase();
+    final code = exception.errorCode?.trim().toLowerCase() ?? '';
+    final detail = exception.message.trim().toLowerCase();
 
     if (exception.type == ApiErrorType.notConfigured) {
       return const AuthFailure(
         kind: AuthErrorKind.backendContractPending,
         title: 'خدمة المصادقة غير مرتبطة بالخادم بعد',
         message:
-            'لم يتم نشر عقود ونقاط نهاية المصادقة في الـ Backend حتى الآن. '
-            'تم تجهيز طبقة الاتصال لتفعيلها فور توفرها.',
+            'لم يتم ربط نقاط نهاية المصادقة بالخادم حتى الآن. '
+            'يرجى مراجعة إعدادات الاتصال.',
       );
     }
 
-    if (code == 'PHONE_NOT_VERIFIED' || code == 'UNVERIFIED_PHONE') {
-      return AuthFailure.phoneNotVerified(phone: phoneForAction);
+    if (exception.type == ApiErrorType.network ||
+        exception.type == ApiErrorType.timeout) {
+      return const AuthFailure.networkError();
     }
-    if (code == 'OTP_EXPIRED' || code == 'CODE_EXPIRED') {
-      return const AuthFailure.otpExpired();
+
+    if (exception.type == ApiErrorType.conflict ||
+        exception.statusCode == 409) {
+      if (code.contains('email') || detail.contains('email')) {
+        return const AuthFailure(
+          kind: AuthErrorKind.conflict,
+          title: 'البريد الإلكتروني مسجل بالفعل',
+          message: 'يوجد حساب مسجل بهذا البريد الإلكتروني مسبقاً. يمكنك تسجيل الدخول أو استعادة كلمة المرور.',
+        );
+      }
+      if (code.contains('phone') || detail.contains('phone')) {
+        return const AuthFailure(
+          kind: AuthErrorKind.conflict,
+          title: 'رقم الهاتف مسجل بالفعل',
+          message: 'يوجد حساب مسجل برقم الهاتف هذا مسبقاً. يرجى استخدام رقم آخر أو تسجيل الدخول.',
+        );
+      }
+      return const AuthFailure(
+        kind: AuthErrorKind.conflict,
+        title: 'بيانات الحساب مسجلة بالفعل',
+        message: 'البريد الإلكتروني أو رقم الهاتف مستخدم مسبقاً في حساب آخر.',
+      );
     }
-    if (code == 'OTP_INVALID' || code == 'INVALID_OTP') {
-      return const AuthFailure.otpInvalid();
+
+    if (exception.type == ApiErrorType.rateLimited ||
+        exception.statusCode == 429 ||
+        code.contains('too many')) {
+      final isAttemptLockout =
+          detail.contains('failed') ||
+          detail.contains('attempts') ||
+          code.contains('failed attempts');
+      if (isAttemptLockout) {
+        return const AuthFailure(
+          kind: AuthErrorKind.rateLimited,
+          title: 'تجاوزت الحد المسموح للمحاولات',
+          message: 'تم إدخال رمز غير صحيح أكثر من الحد المسموح (5 محاولات). يرجى طلب رمز تحقق جديد.',
+        );
+      }
+      final retry = exception.retryAfterSeconds;
+      return AuthFailure.rateLimited(retryAfterSeconds: retry);
     }
-    if (code == 'ACCOUNT_BANNED' ||
-        code == 'USER_BANNED' ||
-        code == 'SUSPENDED') {
-      return const AuthFailure.accountBanned();
-    }
-    if (code == 'SESSION_EXPIRED' || code == 'TOKEN_EXPIRED') {
-      return const AuthFailure.sessionExpired();
-    }
-    if (code == 'RATE_LIMITED' ||
-        code == 'TOO_MANY_ATTEMPTS' ||
-        exception.type == ApiErrorType.rateLimited) {
-      return const AuthFailure.rateLimited();
-    }
-    if (code == 'INVALID_CREDENTIALS') {
+
+    if (exception.type == ApiErrorType.unauthorized ||
+        exception.statusCode == 401) {
+      if (detail.contains('not confirmed') ||
+          detail.contains('unconfirmed') ||
+          code == 'email_not_verified') {
+        return AuthFailure.emailNotVerified(email: emailForAction);
+      }
+      if (code == 'session_expired' || code == 'token_expired') {
+        return const AuthFailure.sessionExpired();
+      }
       return const AuthFailure.invalidCredentials();
     }
 
-    switch (exception.type) {
-      case ApiErrorType.network:
-      case ApiErrorType.timeout:
-        return const AuthFailure.networkError();
-      case ApiErrorType.unauthorized:
-        return isOtpContext
-            ? const AuthFailure.otpInvalid()
-            : const AuthFailure.invalidCredentials();
-      case ApiErrorType.forbidden:
-        return const AuthFailure.accountBanned();
-      case ApiErrorType.validation:
-        if (isOtpContext) {
+    if (exception.type == ApiErrorType.forbidden ||
+        exception.statusCode == 403) {
+      return const AuthFailure.accountBanned();
+    }
+
+    if (exception.type == ApiErrorType.validation ||
+        exception.statusCode == 400 ||
+        exception.statusCode == 422) {
+      if (isOtpContext || isResetContext) {
+        if (detail.contains('expired') && !detail.contains('invalid')) {
+          return const AuthFailure.otpExpired();
+        }
+        if (detail.contains('invalid') ||
+            detail.contains('code') ||
+            code.contains('invalid or expired')) {
           return AuthFailure(
             kind: AuthErrorKind.otpInvalid,
-            title: 'رمز التحقق غير صحيح',
-            message: exception.message.isNotEmpty
-                ? exception.message
-                : 'تأكد من كتابة الأرقام الستة المرسلة في الرسالة النصية.',
+            title: 'رمز التحقق غير صحيح أو منتهي الصلاحية',
+            message: isResetContext
+                ? 'تأكد من كتابة رمز إعادة التعيين المكون من 6 أرقام المرسل إلى بريدك الإلكتروني، أو اطلب رمزاً جديداً.'
+                : 'تأكد من كتابة رمز التأكيد المكون من 6 أرقام المرسل إلى بريدك الإلكتروني، أو اطلب رمزاً جديداً.',
             fieldErrors: exception.fieldErrors,
           );
         }
+      }
+
+      if (detail.contains('no pending') || code.contains('no pending')) {
+        return const AuthFailure(
+          kind: AuthErrorKind.generic,
+          title: 'لا يوجد حساب بانتظار التأكيد',
+          message: 'هذا البريد الإلكتروني مؤكد بالفعل أو غير مسجل. يمكنك محاولة تسجيل الدخول مباشرة.',
+        );
+      }
+
+      if (detail.contains('phone') || code.contains('invalid phone')) {
         return AuthFailure(
           kind: AuthErrorKind.generic,
-          title: 'تعذر إتمام الطلب',
-          message: exception.message,
+          title: 'رقم الهاتف غير صحيح',
+          message:
+              'يرجى إدخال رقم هاتف مصري صحيح يبدأ بـ 010 أو 011 أو 012 أو 015.',
           fieldErrors: exception.fieldErrors,
         );
-      case ApiErrorType.rateLimited:
-        return const AuthFailure.rateLimited();
-      case ApiErrorType.server:
-      case ApiErrorType.unknown:
-      case ApiErrorType.notConfigured:
+      }
+
+      final hasPasswordPolicyIssue =
+          detail.contains('uppercase') ||
+          detail.contains('lowercase') ||
+          detail.contains('digit') ||
+          detail.contains('password') ||
+          exception.fieldErrors.keys.any(
+            (String k) => k.toLowerCase().contains('password'),
+          );
+      if (hasPasswordPolicyIssue) {
         return AuthFailure(
           kind: AuthErrorKind.generic,
-          title: 'تعذر إتمام الطلب',
-          message: exception.message.isNotEmpty
-              ? exception.message
-              : 'حدث خطأ غير متوقع. يرجى المحاولة مرة أخرى.',
+          title: 'كلمة المرور لا تستوفي الشروط',
+          message: 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل وتتضمن حرفاً كبيراً (A-Z) وحرفاً صغيراً (a-z) ورقماً.',
           fieldErrors: exception.fieldErrors,
         );
+      }
+
+      return AuthFailure(
+        kind: AuthErrorKind.generic,
+        title: 'يرجى مراجعة البيانات المدخلة',
+        message: exception.message.isNotEmpty ? exception.message : 'تعذر التحقق من البيانات المدخلة. يرجى المراجعة والمحاولة مرة أخرى.',
+        fieldErrors: exception.fieldErrors,
+      );
     }
+
+    return AuthFailure(
+      kind: AuthErrorKind.generic,
+      title: 'تعذر إتمام الطلب',
+      message: exception.message.isNotEmpty
+          ? exception.message
+          : 'حدث خطأ غير متوقع. يرجى المحاولة مرة أخرى.',
+      fieldErrors: exception.fieldErrors,
+    );
   }
 
-  /// Approved Error State 1 — Invalid Credentials.
+  /// Error State 1 — Invalid Credentials (`401`).
   const AuthFailure.invalidCredentials()
     : kind = AuthErrorKind.invalidCredentials,
       title = 'بيانات الدخول غير صحيحة',
-      message = 'رقم الهاتف أو كلمة المرور غير مطابقة. تأكد من إدخال رقم الهاتف المصري المسجل (11 رقماً).',
+      message = 'البريد الإلكتروني أو كلمة المرور غير مطابقة. تأكد من صحة البيانات ثم أعد المحاولة.',
       fieldErrors = const <String, List<String>>{},
-      phoneForAction = null;
+      emailForAction = null,
+      retryAfterSeconds = null;
 
-  /// Approved Error State 2 — Phone Not Verified.
-  const AuthFailure.phoneNotVerified({String? phone})
-    : kind = AuthErrorKind.phoneNotVerified,
-      title = 'رقم الهاتف غير موثق بعد',
-      message = 'لم يتم إكمال تأكيد رمز التحقق SMS لهذا الرقم. يجب تأكيد الهاتف قبل الدخول.',
+  /// Error State 2 — Email Not Confirmed (`401`).
+  const AuthFailure.emailNotVerified({String? email})
+    : kind = AuthErrorKind.emailNotVerified,
+      title = 'البريد الإلكتروني غير مؤكد بعد',
+      message = 'لم يتم تأكيد بريدك الإلكتروني بعد. يرجى إدخال رمز التحقق المرسل إلى بريدك الإلكتروني قبل تسجيل الدخول.',
       fieldErrors = const <String, List<String>>{},
-      phoneForAction = phone;
+      emailForAction = email,
+      retryAfterSeconds = null;
 
-  /// Approved OTP inline error — Wrong OTP Code.
+  /// OTP Error — Invalid or Expired Code (`400`).
   const AuthFailure.otpInvalid()
     : kind = AuthErrorKind.otpInvalid,
-      title = 'رمز التحقق غير صحيح',
-      message = 'تأكد من كتابة الأرقام الستة المرسلة في الرسالة النصية.',
+      title = 'رمز التحقق غير صحيح أو منتهي الصلاحية',
+      message = 'تأكد من كتابة الأرقام الستة المرسلة إلى بريدك الإلكتروني أو اطلب رمزاً جديداً.',
       fieldErrors = const <String, List<String>>{},
-      phoneForAction = null;
+      emailForAction = null,
+      retryAfterSeconds = null;
 
-  /// Approved Error State 3 — Expired OTP.
+  /// Error State 3 — Expired OTP.
   const AuthFailure.otpExpired()
     : kind = AuthErrorKind.otpExpired,
       title = 'انتهت صلاحية رمز التحقق (OTP)',
       message = 'الرمز المدخل انتهت صلاحيته. اطلب رمزاً جديداً للمتابعة.',
       fieldErrors = const <String, List<String>>{},
-      phoneForAction = null;
+      emailForAction = null,
+      retryAfterSeconds = null;
 
-  /// Approved Error State 4 — Rate Limit / Too Many Attempts.
-  const AuthFailure.rateLimited()
-    : kind = AuthErrorKind.rateLimited,
-      title = 'تجاوزت الحد المسموح للمحاولات',
-      message = 'تم إيقاف المحاولات مؤقتاً لحماية حسابك. يمكنك المحاولة لاحقاً أو استعادة كلمة المرور.',
-      fieldErrors = const <String, List<String>>{},
-      phoneForAction = null;
+  /// Error State 4 — Rate Limit / Cooldown (`429`).
+  factory AuthFailure.rateLimited({int? retryAfterSeconds}) => AuthFailure(
+    kind: AuthErrorKind.rateLimited,
+    title: 'يرجى الانتظار قبل إعادة المحاولة',
+    message: retryAfterSeconds != null && retryAfterSeconds > 0
+        ? 'تم إرسال رمز مؤخراً. يرجى الانتظار $retryAfterSeconds ثانية قبل طلب رمز جديد.'
+        : 'تم إيقاف المحاولات مؤقتاً لحماية حسابك. يرجى المحاولة بعد قليل.',
+    retryAfterSeconds: retryAfterSeconds,
+  );
 
-  /// Approved Error State 5 — Account Banned by Admin.
+  /// Error State 5 — Account Banned / Forbidden (`403`).
   const AuthFailure.accountBanned()
     : kind = AuthErrorKind.accountBanned,
-      title = 'تم حظر الحساب من الإدارة',
-      message = 'هذا الحساب موقوف حالياً لمخالفة شروط الاستخدام. تواصل مع الدعم الفني للاستفسار.',
+      title = 'لا يمكن الوصول إلى الحساب',
+      message = 'هذا الحساب موقوف حالياً أو لا يملك الصلاحية المطلوبة. تواصل مع الدعم الفني للاستفسار.',
       fieldErrors = const <String, List<String>>{},
-      phoneForAction = null;
+      emailForAction = null,
+      retryAfterSeconds = null;
 
-  /// Approved Error State 6 — Network Error.
+  /// Error State 6 — Network Error / Timeout.
   const AuthFailure.networkError()
     : kind = AuthErrorKind.networkError,
       title = 'انقطاع الاتصال بالشبكة',
       message = 'تعذر الوصول إلى خادم التحقق. تأكد من اتصالك بالإنترنت ثم أعد المحاولة.',
       fieldErrors = const <String, List<String>>{},
-      phoneForAction = null;
+      emailForAction = null,
+      retryAfterSeconds = null;
 
-  /// Approved Error State 7 — Session Expired.
+  /// Error State 7 — Session Expired (`401` on authenticated request).
   const AuthFailure.sessionExpired()
     : kind = AuthErrorKind.sessionExpired,
       title = 'انتهت جلسة العمل',
       message = 'لأسباب أمنية تم تسجيل خروجك بعد انتهاء الجلسة. يرجى تسجيل الدخول مرة أخرى.',
       fieldErrors = const <String, List<String>>{},
-      phoneForAction = null;
+      emailForAction = null,
+      retryAfterSeconds = null;
 
   /// High-level failure category.
   final AuthErrorKind kind;
@@ -189,14 +271,18 @@ class AuthFailure {
   /// Optional per-field backend validation errors.
   final Map<String, List<String>> fieldErrors;
 
-  /// Optional normalized phone number for recovery actions (e.g. send OTP).
-  final String? phoneForAction;
+  /// Optional normalized email for recovery actions (e.g. resend confirmation).
+  final String? emailForAction;
+
+  /// Optional cooldown duration in seconds from HTTP `Retry-After`.
+  final int? retryAfterSeconds;
 
   /// Whether this alert should render with warning tone rather than error tone.
   bool get isWarningTone =>
-      kind == AuthErrorKind.phoneNotVerified ||
+      kind == AuthErrorKind.emailNotVerified ||
       kind == AuthErrorKind.networkError ||
       kind == AuthErrorKind.sessionExpired ||
+      kind == AuthErrorKind.rateLimited ||
       kind == AuthErrorKind.backendContractPending;
 
   /// Returns the first field error message matching any key in [fieldNames].
@@ -219,11 +305,13 @@ class AuthFailure {
         other.kind == kind &&
         other.title == title &&
         other.message == message &&
-        other.phoneForAction == phoneForAction;
+        other.emailForAction == emailForAction &&
+        other.retryAfterSeconds == retryAfterSeconds;
   }
 
   @override
-  int get hashCode => Object.hash(kind, title, message, phoneForAction);
+  int get hashCode =>
+      Object.hash(kind, title, message, emailForAction, retryAfterSeconds);
 
   @override
   String toString() => 'AuthFailure(kind: $kind, title: $title)';

@@ -32,14 +32,16 @@ class RoleShellScaffold extends StatefulWidget {
   const RoleShellScaffold({
     super.key,
     required this.roleLabel,
-    required this.userPhone,
+    required this.userEmail,
     required this.items,
     required this.onLogout,
+    this.userPhone = '',
     this.userDisplayName,
     this.onToggleTheme,
   });
 
   final String roleLabel;
+  final String userEmail;
   final String userPhone;
   final String? userDisplayName;
   final List<RoleNavItem> items;
@@ -118,6 +120,7 @@ class _RoleShellScaffoldState extends State<RoleShellScaffold> {
                   child: _isAccountTab
                       ? _AccountTabPlaceholder(
                           roleLabel: widget.roleLabel,
+                          userEmail: widget.userEmail,
                           userPhone: widget.userPhone,
                           userDisplayName: widget.userDisplayName,
                           onLogout: widget.onLogout,
@@ -300,12 +303,14 @@ class _FeatureTabPlaceholder extends StatelessWidget {
 class _AccountTabPlaceholder extends StatelessWidget {
   const _AccountTabPlaceholder({
     required this.roleLabel,
+    required this.userEmail,
     required this.userPhone,
     required this.onLogout,
     this.userDisplayName,
   });
 
   final String roleLabel;
+  final String userEmail;
   final String userPhone;
   final String? userDisplayName;
   final VoidCallback onLogout;
@@ -313,6 +318,7 @@ class _AccountTabPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.herafyColors;
+    final contactText = userEmail.trim().isNotEmpty ? userEmail : userPhone;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -349,20 +355,26 @@ class _AccountTabPlaceholder extends StatelessWidget {
                                 userDisplayName!.trim().isNotEmpty)
                             ? userDisplayName!
                             : roleLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.heading3.copyWith(
                           color: colors.textPrimary,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: Text(
-                          userPhone,
-                          style: AppTextStyles.tabularNumber.copyWith(
-                            color: colors.textSecondary,
+                      if (contactText.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            contactText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.caption.copyWith(
+                              color: colors.textSecondary,
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                       const SizedBox(height: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(

@@ -8,12 +8,14 @@ class ClientShellScreen extends StatelessWidget {
   /// Creates a [ClientShellScreen].
   const ClientShellScreen({
     super.key,
-    required this.userPhone,
+    required this.userEmail,
     required this.onLogout,
+    this.userPhone = '',
     this.userDisplayName,
     this.onToggleTheme,
   });
 
+  final String userEmail;
   final String userPhone;
   final String? userDisplayName;
   final VoidCallback onLogout;
@@ -58,6 +60,7 @@ class ClientShellScreen extends StatelessWidget {
     return RoleShellScaffold(
       key: const Key('client_shell_scaffold'),
       roleLabel: 'حساب عميل',
+      userEmail: userEmail,
       userPhone: userPhone,
       userDisplayName: userDisplayName,
       items: _tabs,

@@ -91,6 +91,15 @@ export interface ForgotPasswordResponseDto {
   message: string;
 }
 
+export interface VerifyResetCodeRequestDto {
+  email: string;
+  code: string;
+}
+
+export interface VerifyResetCodeResponseDto {
+  message: string;
+}
+
 export interface ResetPasswordRequestDto {
   email: string;
   code: string;

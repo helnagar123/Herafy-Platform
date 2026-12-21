@@ -12,8 +12,11 @@ abstract final class Validators {
   /// 11-digit Egyptian mobile phone number starting with 010, 011, 012, or 015.
   static final RegExp _egyptianPhoneRegex = RegExp(r'^01[0125][0-9]{8}$');
 
-  /// Matches at least one Latin or Arabic letter.
-  static final RegExp _hasLetterRegex = RegExp(r'[A-Za-z\u0600-\u06FF]');
+  /// Matches at least one ASCII uppercase letter (ASP.NET Identity rule).
+  static final RegExp _hasUppercaseRegex = RegExp(r'[A-Z]');
+
+  /// Matches at least one ASCII lowercase letter (ASP.NET Identity rule).
+  static final RegExp _hasLowercaseRegex = RegExp(r'[a-z]');
 
   /// Matches at least one ASCII digit.
   static final RegExp _hasDigitRegex = RegExp(r'[0-9]');
@@ -45,10 +48,27 @@ abstract final class Validators {
     return normalizeDigits(input).replaceAll(RegExp(r'[\s\-]'), '');
   }
 
+  /// Normalizes an email address (`trim().toLowerCase()`).
+  static String normalizeEmail(String input) => input.trim().toLowerCase();
+
   /// Ensures [value] is non-null and contains non-whitespace characters.
   static String? required(String? value, {String message = 'هذا الحقل مطلوب'}) {
     if (value == null || value.trim().isEmpty) {
       return message;
+    }
+    return null;
+  }
+
+  /// Validates user full name aligned with Backend `[Required][MaxLength(150)]`.
+  static String? fullName(
+    String? value, {
+    String emptyMessage = 'يرجى إدخال الاسم الكامل',
+    String tooLongMessage = 'الاسم الكامل يجب ألا يتجاوز 150 حرفاً',
+  }) {
+    final requiredError = required(value, message: emptyMessage);
+    if (requiredError != null) return requiredError;
+    if (value!.trim().length > 150) {
+      return tooLongMessage;
     }
     return null;
   }
@@ -80,20 +100,21 @@ abstract final class Validators {
     return null;
   }
 
-  /// Validates new password UX rules: >= 8 characters containing letters and digits.
+  /// Validates new password UX rules aligned with Backend ASP.NET Identity:
+  /// >= 8 characters containing at least 1 uppercase letter, 1 lowercase letter, and 1 digit.
   static String? newPassword(
     String? value, {
     int minLength = AppConstants.minPasswordLength,
     String emptyMessage = 'يرجى إدخال كلمة المرور',
-    String weakMessage =
-        'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل وتتضمن أرقاماً وحروفاً',
+    String weakMessage = 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل وتتضمن حرفاً كبيراً وحرفاً صغيراً ورقماً',
   }) {
     if (value == null || value.isEmpty) {
       return emptyMessage;
     }
     final normalized = normalizeDigits(value);
     if (normalized.length < minLength ||
-        !_hasLetterRegex.hasMatch(normalized) ||
+        !_hasUppercaseRegex.hasMatch(normalized) ||
+        !_hasLowercaseRegex.hasMatch(normalized) ||
         !_hasDigitRegex.hasMatch(normalized)) {
       return weakMessage;
     }
@@ -116,7 +137,7 @@ abstract final class Validators {
     return null;
   }
 
-  /// Validates an SMS OTP code of [length] numeric digits.
+  /// Validates an OTP verification code of [length] numeric digits.
   static String? otpCode(String? value, {int length = AppConstants.otpLength}) {
     final normalized = normalizeDigits(value ?? '').trim();
     if (normalized.length != length ||
@@ -126,7 +147,7 @@ abstract final class Validators {
     return null;
   }
 
-  /// Validates that [value] is a properly formatted email address.
+  /// Validates that [value] is a properly formatted email address (<= 256 chars).
   static String? email(
     String? value, {
     String emptyMessage = 'يرجى إدخال البريد الإلكتروني',
@@ -134,7 +155,8 @@ abstract final class Validators {
   }) {
     final requiredError = required(value, message: emptyMessage);
     if (requiredError != null) return requiredError;
-    if (!_emailRegex.hasMatch(value!.trim())) {
+    final trimmed = value!.trim();
+    if (trimmed.length > 256 || !_emailRegex.hasMatch(trimmed)) {
       return invalidMessage;
     }
     return null;

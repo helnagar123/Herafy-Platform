@@ -1,4 +1,4 @@
-﻿
+
 using Herafy.Application.Common.Templates;
 using Herafy.Domain.Enums;
 using Microsoft.AspNetCore.Identity;
@@ -70,6 +70,30 @@ public class PasswordResetService : IPasswordResetService
         return Result<bool>.Success(true);
     }
 
+    public async Task<VerifyResetCodeStatus> VerifyResetCodeAsync(
+        VerifyResetCodeDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var email = request.Email.Trim().ToLowerInvariant();
+
+        var user = await _userManager.FindByEmailAsync(email);
+
+        if (user == null || !user.EmailConfirmed)
+            return VerifyResetCodeStatus.InvalidOrExpired;
+
+        var status = await _otpService.CheckAsync(
+            email,
+            request.Code,
+            OtpPurpose.PasswordReset);
+
+        return status switch
+        {
+            OtpVerifyStatus.Success => VerifyResetCodeStatus.Success,
+            OtpVerifyStatus.TooManyAttempts => VerifyResetCodeStatus.TooManyAttempts,
+            _ => VerifyResetCodeStatus.InvalidOrExpired
+        };
+    }
+
     public async Task<Result<bool>> ResetPasswordAsync(
         ResetPasswordDto request,
         CancellationToken cancellationToken = default)
@@ -81,12 +105,15 @@ public class PasswordResetService : IPasswordResetService
         if (user == null || !user.EmailConfirmed)
             return Result<bool>.Failure("Invalid email or reset code.");
 
-        var verificationResult = await _otpService.VerifyAsync(
+        var checkStatus = await _otpService.CheckAsync(
             email,
             request.Code,
             OtpPurpose.PasswordReset);
 
-        if (verificationResult != OtpVerifyStatus.Success)
+        if (checkStatus == OtpVerifyStatus.TooManyAttempts)
+            return Result<bool>.Failure("Too many failed attempts. Please request a new reset code.");
+
+        if (checkStatus != OtpVerifyStatus.Success)
             return Result<bool>.Failure("Invalid or expired reset code.");
 
         var resetToken = await _userManager.GeneratePasswordResetTokenAsync(user);
@@ -104,6 +131,12 @@ public class PasswordResetService : IPasswordResetService
 
             return Result<bool>.Failure(errors);
         }
+
+        // Consume the single-use OTP only after Identity successfully updates the password.
+        await _otpService.VerifyAsync(
+            email,
+            request.Code,
+            OtpPurpose.PasswordReset);
 
         return Result<bool>.Success(true);
     }

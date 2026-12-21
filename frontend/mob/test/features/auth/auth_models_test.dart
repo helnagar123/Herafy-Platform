@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'package:flutter_application_1/core/constants/api_endpoints.dart';
 import 'package:flutter_application_1/core/routing/app_routes.dart';
 import 'package:flutter_application_1/core/services/api_client.dart';
 import 'package:flutter_application_1/features/auth/data/auth_repository.dart';
@@ -14,116 +15,140 @@ class _MockApiClient extends Mock implements ApiClient {}
 
 void main() {
   group('UserRole', () {
-    test('parses supported values and maps homeRoute accurately', () {
-      expect(UserRole.fromJson('Client'), UserRole.client);
-      expect(UserRole.fromJson('ServiceProvider'), UserRole.serviceProvider);
-      expect(UserRole.fromJson('Administrator'), UserRole.administrator);
-      expect(UserRole.client.homeRoute, AppRoutes.clientHome);
-      expect(UserRole.serviceProvider.homeRoute, AppRoutes.providerHome);
-      expect(UserRole.administrator.homeRoute, AppRoutes.adminUnsupported);
-      expect(() => UserRole.fromJson('DualRole'), throwsFormatException);
-    });
-  });
-
-  group('AuthUser & AuthSession', () {
     test(
-      'serializes, deserializes, copies, and redacts tokens in toString',
+      'parses Backend roles (Customer, Craftsman, Admin) and blocks dual roles',
       () {
-        const user = AuthUser(
-          id: 'u-1',
-          phone: '01019482731',
-          role: UserRole.client,
-          displayName: 'حسن النجار',
+        expect(UserRole.fromJson('Customer'), UserRole.client);
+        expect(UserRole.fromJson('Craftsman'), UserRole.serviceProvider);
+        expect(UserRole.fromJson('Admin'), UserRole.administrator);
+        expect(UserRole.fromRolesList(<String>['Customer']), UserRole.client);
+        expect(
+          UserRole.fromRolesList(<String>['Craftsman']),
+          UserRole.serviceProvider,
         );
-        const session = AuthSession(
-          accessToken: 'super-secret-access-token',
-          refreshToken: 'super-secret-refresh-token',
-          user: user,
+        expect(
+          UserRole.fromRolesList(<String>['Admin']),
+          UserRole.administrator,
         );
-
-        final roundTripped = AuthSession.fromJson(session.toJson());
-        expect(roundTripped, session);
-        expect(session.copyWith(accessToken: 'next').accessToken, 'next');
-
-        final serializedString = session.toString();
-        expect(serializedString, isNot(contains('super-secret-access-token')));
-        expect(serializedString, isNot(contains('super-secret-refresh-token')));
+        expect(UserRole.client.toBackendRole(), 'Customer');
+        expect(UserRole.serviceProvider.toBackendRole(), 'Craftsman');
+        expect(UserRole.administrator.toBackendRole(), 'Admin');
+        expect(UserRole.client.homeRoute, AppRoutes.clientHome);
+        expect(UserRole.serviceProvider.homeRoute, AppRoutes.providerHome);
+        expect(UserRole.administrator.homeRoute, AppRoutes.adminUnsupported);
+        expect(() => UserRole.fromJson('DualRole'), throwsFormatException);
+        expect(
+          () => UserRole.fromRolesList(<String>['Customer', 'Craftsman']),
+          throwsFormatException,
+        );
       },
     );
   });
 
-  group('AuthFailure.fromApiException (all 7 approved error states)', () {
-    test('maps every approved error code and transport type accurately', () {
+  group('AuthUser & AuthSession', () {
+    test('parses flat Backend AuthResponse and redacts tokens in toString', () {
+      final expiry = DateTime.utc(2099, 1, 1, 12, 0, 0);
+      final backendJson = <String, dynamic>{
+        'token': 'super-secret-jwt-token',
+        'expiresAt': expiry.toIso8601String(),
+        'userId': 'u-backend-1',
+        'fullName': 'أحمد حسن',
+        'email': 'ahmed@herafy.eg',
+        'roles': <String>['Craftsman'],
+      };
+
+      final session = AuthSession.fromJson(backendJson);
+      expect(session.accessToken, 'super-secret-jwt-token');
+      expect(session.expiresAt, expiry);
+      expect(session.isExpired, isFalse);
+      expect(session.user.id, 'u-backend-1');
+      expect(session.user.fullName, 'أحمد حسن');
+      expect(session.user.email, 'ahmed@herafy.eg');
+      expect(session.user.role, UserRole.serviceProvider);
+
+      // Round-trip via local storage JSON.
+      final roundTripped = AuthSession.fromJson(session.toJson());
+      expect(roundTripped, session);
+
+      // Token redacted from toString().
+      expect(session.toString(), isNot(contains('super-secret-jwt-token')));
+    });
+
+    test('parses Backend CurrentUserResponse from GET /api/auth/me', () {
+      final user = AuthUser.fromJson(<String, dynamic>{
+        'userId': 'u-me-1',
+        'fullName': 'محمد علي',
+        'email': 'mohamed@herafy.eg',
+        'roles': <String>['Customer'],
+      });
+      expect(user.id, 'u-me-1');
+      expect(user.fullName, 'محمد علي');
+      expect(user.email, 'mohamed@herafy.eg');
+      expect(user.role, UserRole.client);
+    });
+  });
+
+  group('AuthFailure.fromApiException (Backend ProblemDetails mapping)', () {
+    test('maps 401 unconfirmed vs invalid, 409 conflict, 429 retry-after, and 400 OTP', () {
       expect(
         AuthFailure.fromApiException(
-          const ApiException('err', type: ApiErrorType.unauthorized),
+          const ApiException(
+            'Invalid email or password.',
+            statusCode: 401,
+            type: ApiErrorType.unauthorized,
+          ),
         ).kind,
         AuthErrorKind.invalidCredentials,
       );
       expect(
         AuthFailure.fromApiException(
           const ApiException(
-            'err',
-            type: ApiErrorType.forbidden,
-            errorCode: 'PHONE_NOT_VERIFIED',
+            'Email is not confirmed. Please confirm your email before logging in.',
+            statusCode: 401,
+            type: ApiErrorType.unauthorized,
           ),
-          phoneForAction: '01019482731',
+          emailForAction: 'ahmed@herafy.eg',
         ),
-        const AuthFailure.phoneNotVerified(phone: '01019482731'),
+        const AuthFailure.emailNotVerified(email: 'ahmed@herafy.eg'),
       );
       expect(
         AuthFailure.fromApiException(
           const ApiException(
-            'err',
-            type: ApiErrorType.validation,
-            errorCode: 'OTP_EXPIRED',
+            'An account with this email address already exists.',
+            statusCode: 409,
+            type: ApiErrorType.conflict,
+            errorCode: 'Email already exists',
           ),
-          isOtpContext: true,
         ).kind,
-        AuthErrorKind.otpExpired,
+        AuthErrorKind.conflict,
       );
       expect(
         AuthFailure.fromApiException(
           const ApiException(
-            'err',
+            'Invalid or expired code.',
+            statusCode: 400,
             type: ApiErrorType.validation,
-            errorCode: 'OTP_INVALID',
           ),
           isOtpContext: true,
         ).kind,
         AuthErrorKind.otpInvalid,
       );
-      expect(
-        AuthFailure.fromApiException(
-          const ApiException('err', type: ApiErrorType.rateLimited),
-        ).kind,
-        AuthErrorKind.rateLimited,
+      final rateLimit = AuthFailure.fromApiException(
+        const ApiException(
+          'Please wait 45 seconds before trying again.',
+          statusCode: 429,
+          type: ApiErrorType.rateLimited,
+          retryAfterSeconds: 45,
+        ),
       );
-      expect(
-        AuthFailure.fromApiException(
-          const ApiException(
-            'err',
-            type: ApiErrorType.forbidden,
-            errorCode: 'ACCOUNT_BANNED',
-          ),
-        ).kind,
-        AuthErrorKind.accountBanned,
-      );
+      expect(rateLimit.kind, AuthErrorKind.rateLimited);
+      expect(rateLimit.retryAfterSeconds, 45);
+      expect(rateLimit.message, contains('45'));
       expect(
         AuthFailure.fromApiException(
           const ApiException('err', type: ApiErrorType.network),
         ).kind,
         AuthErrorKind.networkError,
-      );
-      expect(
-        AuthFailure.fromApiException(
-          const ApiException(
-            'err',
-            type: ApiErrorType.unauthorized,
-            errorCode: 'SESSION_EXPIRED',
-          ),
-        ).kind,
-        AuthErrorKind.sessionExpired,
       );
       expect(
         AuthFailure.fromApiException(
@@ -141,61 +166,71 @@ void main() {
       apiClient = _MockApiClient();
     });
 
+    test('fails honestly when endpoints explicitly set to null', () async {
+      final repo = RemoteAuthRepository(apiClient: apiClient, endpoints: null);
+
+      await expectLater(
+        () => repo.login(
+          const LoginRequest(email: 'a@herafy.eg', password: 'Password1'),
+        ),
+        throwsA(
+          isA<ApiException>().having(
+            (ApiException e) => e.type,
+            'type',
+            ApiErrorType.notConfigured,
+          ),
+        ),
+      );
+      verifyZeroInteractions(apiClient);
+    });
+
     test(
-      'fails honestly with ApiErrorType.notConfigured when endpoints absent',
+      'wires default AuthEndpointConfig.herafy paths for login and /me',
       () async {
+        when(
+          () =>
+              apiClient.post(ApiEndpoints.authLogin, body: any(named: 'body')),
+        ).thenAnswer(
+          (_) async => <String, dynamic>{
+            'token': 'jwt-1',
+            'expiresAt': DateTime.utc(2099, 1, 1).toIso8601String(),
+            'userId': 'u-1',
+            'fullName': 'أحمد حسن',
+            'email': 'ahmed@herafy.eg',
+            'roles': <String>['Customer'],
+          },
+        );
+        when(() => apiClient.get(ApiEndpoints.authMe)).thenAnswer(
+          (_) async => <String, dynamic>{
+            'userId': 'u-1',
+            'fullName': 'أحمد حسن',
+            'email': 'ahmed@herafy.eg',
+            'roles': <String>['Customer'],
+          },
+        );
+
         final repo = RemoteAuthRepository(apiClient: apiClient);
+        final session = await repo.login(
+          const LoginRequest(email: 'ahmed@herafy.eg', password: 'Password1'),
+        );
+        expect(session.accessToken, 'jwt-1');
+        expect(session.user.role, UserRole.client);
 
-        await expectLater(
-          () => repo.login(
-            const LoginRequest(phone: '01019482731', password: 'Password1'),
+        final me = await repo.getCurrentUser();
+        expect(me.email, 'ahmed@herafy.eg');
+
+        when(
+          () => apiClient.post(
+            ApiEndpoints.authVerifyResetCode,
+            body: any(named: 'body'),
           ),
-          throwsA(
-            isA<ApiException>().having(
-              (ApiException e) => e.type,
-              'type',
-              ApiErrorType.notConfigured,
-            ),
-          ),
+        ).thenAnswer(
+          (_) async => <String, dynamic>{'message': 'Reset code is valid.'},
         );
-        verifyZeroInteractions(apiClient);
-      },
-    );
-
-    test(
-      'calls injected endpoint config when backend contracts are provided',
-      () async {
-        const config = AuthEndpointConfig(
-          loginPath: '/api/auth/login',
-          registerPath: '/api/auth/register',
-          verifyOtpPath: '/api/auth/verify-otp',
-          resendOtpPath: '/api/auth/resend-otp',
-          forgotPasswordPath: '/api/auth/forgot-password',
-          resetPasswordPath: '/api/auth/reset-password',
-          logoutPath: '/api/auth/logout',
+        final verifyMsg = await repo.verifyResetCode(
+          const VerifyResetCodeRequest(email: 'ahmed@herafy.eg', code: '482910'),
         );
-        when(() => apiClient.post('/api/auth/login', body: any(named: 'body')))
-            .thenAnswer(
-              (_) async => <String, dynamic>{
-                'accessToken': 'tok-1',
-                'user': <String, dynamic>{
-                  'id': 'u-1',
-                  'phone': '01019482731',
-                  'role': 'Client',
-                },
-              },
-            );
-
-        final repo = RemoteAuthRepository(
-          apiClient: apiClient,
-          endpoints: config,
-        );
-        final result = await repo.login(
-          const LoginRequest(phone: '01019482731', password: 'Password1'),
-        );
-
-        expect(result.session?.accessToken, 'tok-1');
-        expect(result.session?.user.role, UserRole.client);
+        expect(verifyMsg, 'Reset code is valid.');
       },
     );
   });

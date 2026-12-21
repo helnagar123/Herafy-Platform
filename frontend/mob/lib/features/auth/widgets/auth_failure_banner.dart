@@ -4,14 +4,14 @@ import 'package:flutter_application_1/core/widgets/app_alert_banner.dart';
 import 'package:flutter_application_1/features/auth/models/auth_error.dart';
 
 /// Maps an [AuthFailure] into the matching Herafy [AppAlertBanner] with
-/// prototype-approved recovery actions.
+/// contextual recovery actions.
 class AuthFailureBanner extends StatelessWidget {
   /// Creates an [AuthFailureBanner].
   const AuthFailureBanner({
     super.key,
     required this.failure,
     this.onRetry,
-    this.onVerifyPhone,
+    this.onVerifyEmail,
     this.onResendOtp,
     this.onDismissSessionExpired,
   });
@@ -22,10 +22,10 @@ class AuthFailureBanner extends StatelessWidget {
   /// Callback for retry actions (`invalidCredentials` / `networkError`).
   final VoidCallback? onRetry;
 
-  /// Callback for `phoneNotVerified` recovery action (`إرسال رمز التحقق`).
-  final VoidCallback? onVerifyPhone;
+  /// Callback for `emailNotVerified` recovery action (`إرسال رمز التحقق`).
+  final VoidCallback? onVerifyEmail;
 
-  /// Callback for `otpExpired` recovery action (`إعادة إرسال الرمز`).
+  /// Callback for OTP error/expiry recovery action (`إعادة إرسال الرمز`).
   final VoidCallback? onResendOtp;
 
   /// Callback for `sessionExpired` notice action (`تسجيل الدخول`).
@@ -47,9 +47,9 @@ class AuthFailureBanner extends StatelessWidget {
       case AuthErrorKind.invalidCredentials:
         actionLabel = onRetry != null ? 'إعادة المحاولة' : null;
         onAction = onRetry;
-      case AuthErrorKind.phoneNotVerified:
-        actionLabel = onVerifyPhone != null ? 'إرسال رمز التحقق' : null;
-        onAction = onVerifyPhone;
+      case AuthErrorKind.emailNotVerified:
+        actionLabel = onVerifyEmail != null ? 'إرسال رمز التحقق' : null;
+        onAction = onVerifyEmail;
         actionIsPrimary = true;
       case AuthErrorKind.otpExpired:
         actionLabel = onResendOtp != null ? 'إعادة إرسال الرمز' : null;
@@ -64,6 +64,7 @@ class AuthFailureBanner extends StatelessWidget {
         actionLabel = onDismissSessionExpired != null ? 'تسجيل الدخول' : null;
         onAction = onDismissSessionExpired;
         actionIsPrimary = true;
+      case AuthErrorKind.conflict:
       case AuthErrorKind.otpInvalid:
       case AuthErrorKind.rateLimited:
       case AuthErrorKind.accountBanned:

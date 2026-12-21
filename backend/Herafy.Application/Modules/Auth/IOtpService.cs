@@ -24,6 +24,7 @@ public enum OtpVerifyStatus
 public interface IOtpService
 {
     Task<OtpIssueResult> IssueAsync(string userId, string destination, OtpPurpose purpose);
+    Task<OtpVerifyStatus> CheckAsync(string destination, string code, OtpPurpose purpose);
     Task<OtpVerifyStatus> VerifyAsync(string destination, string code, OtpPurpose purpose);
     Task<int> GetCooldownRemainingSecondsAsync(string destination, OtpPurpose purpose);
     Task DeleteByUserIdAsync(string userId);

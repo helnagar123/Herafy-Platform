@@ -70,7 +70,7 @@ class PasswordResetSuccessScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'يمكنك الآن تسجيل الدخول باستخدام رقم هاتفك وكلمة المرور الجديدة.',
+                          'يمكنك الآن تسجيل الدخول باستخدام بريدك الإلكتروني وكلمة المرور الجديدة.',
                           style: AppTextStyles.bodyMedium.copyWith(
                             color: colors.textSecondary,
                           ),

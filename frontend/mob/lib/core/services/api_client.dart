@@ -4,6 +4,7 @@ enum ApiErrorType {
   timeout,
   unauthorized,
   forbidden,
+  conflict,
   validation,
   rateLimited,
   server,
@@ -20,6 +21,7 @@ class ApiException implements Exception {
     this.type = ApiErrorType.unknown,
     this.errorCode,
     this.fieldErrors = const <String, List<String>>{},
+    this.retryAfterSeconds,
   });
 
   /// Safe, human-readable description of the failure (never raw stack traces).
@@ -31,16 +33,20 @@ class ApiException implements Exception {
   /// High-level error classification for UI/state handling.
   final ApiErrorType type;
 
-  /// Optional machine-readable backend error code (e.g. `PHONE_NOT_VERIFIED`).
+  /// Optional machine-readable backend error code or ProblemDetails title.
   final String? errorCode;
 
   /// Optional per-field validation errors returned by the backend.
   final Map<String, List<String>> fieldErrors;
 
+  /// Optional cooldown duration parsed from the HTTP `Retry-After` header.
+  final int? retryAfterSeconds;
+
   @override
   String toString() =>
       'ApiException(type: $type, statusCode: $statusCode, '
-      'errorCode: $errorCode, message: $message)';
+      'errorCode: $errorCode, retryAfterSeconds: $retryAfterSeconds, '
+      'message: $message)';
 }
 
 /// Abstract HTTP/API client contract shared across feature data layers.

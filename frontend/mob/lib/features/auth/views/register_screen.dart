@@ -14,10 +14,11 @@ import 'package:flutter_application_1/features/auth/controllers/auth_controller.
 import 'package:flutter_application_1/features/auth/models/user_role.dart';
 import 'package:flutter_application_1/features/auth/widgets/auth_failure_banner.dart';
 import 'package:flutter_application_1/features/auth/widgets/auth_header.dart';
+import 'package:flutter_application_1/features/auth/widgets/password_strength_indicator.dart';
 import 'package:flutter_application_1/features/auth/widgets/role_selector.dart';
 
-/// Account Registration screen with Creative Arch Header, mutually exclusive
-/// RoleSelector, Curtain Reveal animations, and Light / Warm Dark Mode support.
+/// Account Registration screen aligned with `POST /api/auth/register`
+/// (`fullName`, `email`, `phoneNumber`, `password`, `role: Customer|Craftsman`).
 class RegisterScreen extends StatefulWidget {
   /// Creates a [RegisterScreen].
   const RegisterScreen({
@@ -35,9 +36,13 @@ class RegisterScreen extends StatefulWidget {
 
 class _RegisterScreenState extends State<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _fullNameController = TextEditingController();
+  final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+  final _emailFocusNode = FocusNode();
+  final _phoneFocusNode = FocusNode();
   final _passwordFocusNode = FocusNode();
   final _confirmPasswordFocusNode = FocusNode();
 
@@ -45,9 +50,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   void dispose() {
+    _fullNameController.dispose();
+    _emailController.dispose();
     _phoneController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+    _emailFocusNode.dispose();
+    _phoneFocusNode.dispose();
     _passwordFocusNode.dispose();
     _confirmPasswordFocusNode.dispose();
     super.dispose();
@@ -58,9 +67,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final succeeded = await widget.controller.register(
-      role: _selectedRole,
-      phone: _phoneController.text,
+      fullName: _fullNameController.text,
+      email: _emailController.text,
+      phoneNumber: _phoneController.text,
       password: _passwordController.text,
+      role: _selectedRole,
     );
 
     if (!mounted || !succeeded) return;
@@ -100,7 +111,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   showLogo: true,
                   stepLabel: 'خطوة 1 من 2',
                   title: 'إنشاء حساب جديد',
-                  subtitle: 'اختر نوع الحساب المناسب. يتم تأكيد الحساب عبر رسالة نصية SMS.',
+                  subtitle: 'اختر نوع الحساب وأكمل بياناتك. سيتم إرسال رمز تحقق إلى بريدك الإلكتروني.',
                   onBack: isLoading ? null : _backToLogin,
                   onToggleTheme: widget.onToggleTheme,
                 ),
@@ -151,10 +162,70 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                           const SizedBox(height: 18),
                                           AppTextField(
                                             key: const Key(
+                                              'register_fullname_field',
+                                            ),
+                                            label: 'الاسم الكامل',
+                                            controller: _fullNameController,
+                                            isRequired: true,
+                                            enabled: !isLoading,
+                                            hintText: 'أحمد حسن',
+                                            prefixIcon: Icons.person_outline,
+                                            keyboardType: TextInputType.name,
+                                            textInputAction:
+                                                TextInputAction.next,
+                                            maxLength: 150,
+                                            autofillHints: const <String>[
+                                              AutofillHints.name,
+                                            ],
+                                            errorText: failure?.firstFieldError(
+                                              const <String>[
+                                                'fullName',
+                                                'FullName',
+                                              ],
+                                            ),
+                                            validator: Validators.fullName,
+                                            onChanged: (_) =>
+                                                widget.controller.clearError(),
+                                            onFieldSubmitted: (_) =>
+                                                _emailFocusNode.requestFocus(),
+                                          ),
+                                          const SizedBox(height: 16),
+                                          AppTextField(
+                                            key: const Key(
+                                              'register_email_field',
+                                            ),
+                                            label: 'البريد الإلكتروني',
+                                            controller: _emailController,
+                                            focusNode: _emailFocusNode,
+                                            isRequired: true,
+                                            forceLtr: true,
+                                            enabled: !isLoading,
+                                            hintText: 'name@example.com',
+                                            prefixIcon: Icons.email_outlined,
+                                            keyboardType:
+                                                TextInputType.emailAddress,
+                                            textInputAction:
+                                                TextInputAction.next,
+                                            autofillHints: const <String>[
+                                              AutofillHints.email,
+                                            ],
+                                            errorText: failure?.firstFieldError(
+                                              const <String>['email', 'Email'],
+                                            ),
+                                            validator: Validators.email,
+                                            onChanged: (_) =>
+                                                widget.controller.clearError(),
+                                            onFieldSubmitted: (_) =>
+                                                _phoneFocusNode.requestFocus(),
+                                          ),
+                                          const SizedBox(height: 16),
+                                          AppTextField(
+                                            key: const Key(
                                               'register_phone_field',
                                             ),
                                             label: 'رقم الهاتف المصري',
                                             controller: _phoneController,
+                                            focusNode: _phoneFocusNode,
                                             isRequired: true,
                                             forceLtr: true,
                                             enabled: !isLoading,
@@ -177,6 +248,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                               const <String>[
                                                 'phone',
                                                 'phoneNumber',
+                                                'PhoneNumber',
                                               ],
                                             ),
                                             validator: Validators.egyptianPhone,
@@ -199,7 +271,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                             forceLtr: true,
                                             enabled: !isLoading,
                                             hintText: '••••••••',
-                                            helperText: '8 أحرف على الأقل تتضمن أرقاماً وحروفاً',
                                             prefixIcon: Icons.lock_outline,
                                             textInputAction:
                                                 TextInputAction.next,
@@ -207,7 +278,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                               AutofillHints.newPassword,
                                             ],
                                             errorText: failure?.firstFieldError(
-                                              const <String>['password'],
+                                              const <String>[
+                                                'password',
+                                                'Password',
+                                              ],
                                             ),
                                             validator: Validators.newPassword,
                                             onChanged: (_) =>
@@ -215,6 +289,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                             onFieldSubmitted: (_) =>
                                                 _confirmPasswordFocusNode
                                                     .requestFocus(),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          ValueListenableBuilder<
+                                            TextEditingValue
+                                          >(
+                                            valueListenable:
+                                                _passwordController,
+                                            builder: (context, value, _) {
+                                              return PasswordStrengthIndicator(
+                                                password: value.text,
+                                              );
+                                            },
                                           ),
                                           const SizedBox(height: 16),
                                           AppTextField(
@@ -248,7 +334,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                             key: const Key(
                                               'register_submit_btn',
                                             ),
-                                            label: 'متابعة وتأكيد رقم الهاتف',
+                                            label: 'متابعة وتأكيد البريد الإلكتروني',
                                             loadingLabel:
                                                 'جاري إنشاء الحساب...',
                                             isLoading: isLoading,

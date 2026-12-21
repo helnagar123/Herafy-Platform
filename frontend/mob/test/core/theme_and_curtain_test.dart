@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
 
 import 'package:flutter_application_1/core/constants/app_constants.dart';
 import 'package:flutter_application_1/core/routing/app_routes.dart';
@@ -10,6 +11,7 @@ import 'package:flutter_application_1/core/theme/theme_controller.dart';
 import 'package:flutter_application_1/core/widgets/curtain_transition.dart';
 import 'package:flutter_application_1/features/auth/controllers/auth_controller.dart';
 import 'package:flutter_application_1/features/auth/data/auth_repository.dart';
+import 'package:flutter_application_1/features/auth/models/auth_requests.dart';
 import 'package:flutter_application_1/features/auth/models/auth_state.dart';
 import 'package:flutter_application_1/features/auth/views/admin_unsupported_screen.dart';
 import 'package:flutter_application_1/features/auth/views/forgot_password_screen.dart';
@@ -22,7 +24,6 @@ import 'package:flutter_application_1/features/auth/views/splash_screen.dart';
 import 'package:flutter_application_1/features/shell/views/client_shell_screen.dart';
 import 'package:flutter_application_1/features/shell/views/provider_shell_screen.dart';
 import 'package:flutter_application_1/main.dart';
-import 'package:mocktail/mocktail.dart';
 
 class _MockAuthRepository extends Mock implements AuthRepository {}
 
@@ -78,11 +79,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Initially Light Mode.
         expect(themeController.isDarkMode, isFalse);
         expect(find.byTooltip('تفعيل الوضع الداكن'), findsOneWidget);
 
-        // Tap theme toggle -> curtain drops and switches theme at midpoint.
         await tester.tap(find.byKey(const Key('theme_toggle_btn')));
         await tester.pump(const Duration(milliseconds: 120));
         expect(find.text('تفعيل الوضع الداكن'), findsOneWidget);
@@ -145,7 +144,14 @@ void main() {
         final controller = AuthController(
           repository: _MockAuthRepository(),
           storage: InMemoryStorageService(),
-          initialState: const AuthState(status: AuthStatus.unauthenticated),
+          initialState: const AuthState(
+            status: AuthStatus.unauthenticated,
+            pendingVerification: PendingEmailVerification(
+              email: 'ahmed.customer@herafy.eg',
+            ),
+            passwordResetEmail: 'ahmed.customer@herafy.eg',
+            otpResendSecondsRemaining: 55,
+          ),
         );
         addTearDown(controller.dispose);
 
@@ -159,12 +165,14 @@ void main() {
           PasswordResetSuccessScreen(controller: controller),
           AdminUnsupportedScreen(controller: controller, onToggleTheme: () {}),
           ClientShellScreen(
-            userPhone: '01019482731',
+            userEmail: 'ahmed.customer@herafy.eg',
+            userDisplayName: 'أحمد حسن',
             onLogout: () {},
             onToggleTheme: () {},
           ),
           ProviderShellScreen(
-            userPhone: '01024859120',
+            userEmail: 'mohamed.craftsman@herafy.eg',
+            userDisplayName: 'محمد علي',
             onLogout: () {},
             onToggleTheme: () {},
           ),

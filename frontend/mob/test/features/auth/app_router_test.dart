@@ -4,6 +4,7 @@ import 'package:mocktail/mocktail.dart';
 
 import 'package:flutter_application_1/app/app_router.dart';
 import 'package:flutter_application_1/core/routing/app_routes.dart';
+import 'package:flutter_application_1/core/services/api_client.dart';
 import 'package:flutter_application_1/core/services/storage_service.dart';
 import 'package:flutter_application_1/features/auth/controllers/auth_controller.dart';
 import 'package:flutter_application_1/features/auth/data/auth_repository.dart';
@@ -19,13 +20,19 @@ class _MockAuthRepository extends Mock implements AuthRepository {}
 void main() {
   const clientSession = AuthSession(
     accessToken: 'tok-client',
-    user: AuthUser(id: 'c-1', phone: '01019482731', role: UserRole.client),
+    user: AuthUser(
+      id: 'c-1',
+      email: 'ahmed@herafy.eg',
+      fullName: 'أحمد حسن',
+      role: UserRole.client,
+    ),
   );
   const providerSession = AuthSession(
     accessToken: 'tok-provider',
     user: AuthUser(
       id: 'p-1',
-      phone: '01024859120',
+      email: 'mohamed@herafy.eg',
+      fullName: 'محمد علي',
       role: UserRole.serviceProvider,
     ),
   );
@@ -33,35 +40,40 @@ void main() {
     accessToken: 'tok-admin',
     user: AuthUser(
       id: 'a-1',
-      phone: '01000000001',
+      email: 'admin@herafy.eg',
+      fullName: 'مدير النظام',
       role: UserRole.administrator,
     ),
   );
 
   setUpAll(() {
     registerFallbackValue(
-      const LoginRequest(phone: '01019482731', password: 'Password1'),
+      const LoginRequest(email: 'ahmed@herafy.eg', password: 'Password1'),
     );
     registerFallbackValue(
       const RegisterRequest(
-        role: UserRole.serviceProvider,
-        phone: '01024859120',
+        fullName: 'محمد علي',
+        email: 'mohamed@herafy.eg',
+        phoneNumber: '01112345678',
         password: 'Password1',
+        role: UserRole.serviceProvider,
       ),
     );
     registerFallbackValue(
-      const OtpVerifyRequest(
-        phone: '01024859120',
-        code: '482910',
-        purpose: OtpPurpose.registration,
-      ),
+      const ConfirmEmailRequest(email: 'mohamed@herafy.eg', code: '482910'),
     );
-    registerFallbackValue(const ForgotPasswordRequest(phone: '01019482731'));
+    registerFallbackValue(
+      const ForgotPasswordRequest(email: 'ahmed@herafy.eg'),
+    );
+    registerFallbackValue(
+      const VerifyResetCodeRequest(email: 'ahmed@herafy.eg', code: '112233'),
+    );
     registerFallbackValue(
       const ResetPasswordRequest(
-        phone: '01019482731',
-        resetToken: 'tok',
+        email: 'ahmed@herafy.eg',
+        code: '112233',
         newPassword: 'NewPassword1',
+        confirmPassword: 'NewPassword1',
       ),
     );
   });
@@ -147,67 +159,64 @@ void main() {
       },
     );
 
-    test(
-      'isolates authenticated Client, Provider, and Admin to their own routes',
-      () {
-        const clientState = AuthState(
-          status: AuthStatus.authenticated,
-          session: clientSession,
-        );
-        expect(
-          AppRouter.computeRedirect(
-            authState: clientState,
-            location: AppRoutes.login,
-          ),
-          AppRoutes.clientHome,
-        );
-        expect(
-          AppRouter.computeRedirect(
-            authState: clientState,
-            location: AppRoutes.providerHome,
-          ),
-          AppRoutes.clientHome,
-        );
-        expect(
-          AppRouter.computeRedirect(
-            authState: clientState,
-            location: AppRoutes.clientHome,
-          ),
-          isNull,
-        );
+    test('isolates authenticated Customer, Craftsman, and Admin to their own routes', () {
+      const clientState = AuthState(
+        status: AuthStatus.authenticated,
+        session: clientSession,
+      );
+      expect(
+        AppRouter.computeRedirect(
+          authState: clientState,
+          location: AppRoutes.login,
+        ),
+        AppRoutes.clientHome,
+      );
+      expect(
+        AppRouter.computeRedirect(
+          authState: clientState,
+          location: AppRoutes.providerHome,
+        ),
+        AppRoutes.clientHome,
+      );
+      expect(
+        AppRouter.computeRedirect(
+          authState: clientState,
+          location: AppRoutes.clientHome,
+        ),
+        isNull,
+      );
 
-        const providerState = AuthState(
-          status: AuthStatus.authenticated,
-          session: providerSession,
-        );
-        expect(
-          AppRouter.computeRedirect(
-            authState: providerState,
-            location: AppRoutes.clientHome,
-          ),
-          AppRoutes.providerHome,
-        );
+      const providerState = AuthState(
+        status: AuthStatus.authenticated,
+        session: providerSession,
+      );
+      expect(
+        AppRouter.computeRedirect(
+          authState: providerState,
+          location: AppRoutes.clientHome,
+        ),
+        AppRoutes.providerHome,
+      );
 
-        const adminState = AuthState(
-          status: AuthStatus.authenticated,
-          session: adminSession,
-        );
-        expect(
-          AppRouter.computeRedirect(
-            authState: adminState,
-            location: AppRoutes.clientHome,
-          ),
-          AppRoutes.adminUnsupported,
-        );
-        expect(
-          AppRouter.computeRedirect(
-            authState: adminState,
-            location: AppRoutes.providerHome,
-          ),
-          AppRoutes.adminUnsupported,
-        );
-      },
-    );
+      const adminState = AuthState(
+        status: AuthStatus.authenticated,
+        session: adminSession,
+      );
+      expect(
+        AppRouter.computeRedirect(
+          authState: adminState,
+          location: AppRoutes.clientHome,
+        ),
+        AppRoutes.adminUnsupported,
+      );
+      expect(
+        AppRouter.computeRedirect(
+          authState: adminState,
+          location: AppRoutes.providerHome,
+        ),
+        AppRoutes.adminUnsupported,
+      );
+    });
   });
 
   group('End-to-end GoRouter journeys', () {
@@ -217,16 +226,13 @@ void main() {
     setUp(() {
       repository = _MockAuthRepository();
       storage = InMemoryStorageService();
-      when(() => repository.logout(refreshToken: any(named: 'refreshToken')))
-          .thenAnswer((_) async {});
     });
 
     testWidgets(
       'Protected route redirects guest to Login, then Login -> Client Shell -> Logout',
       (WidgetTester tester) async {
-        when(() => repository.login(any())).thenAnswer(
-          (_) async => const AuthOperationResult(session: clientSession),
-        );
+        when(() => repository.login(any()))
+            .thenAnswer((_) async => clientSession);
 
         final controller = AuthController(
           repository: repository,
@@ -243,12 +249,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Redirected to Login.
         expect(find.text('تسجيل الدخول إلى حرفي'), findsOneWidget);
 
         await tester.enterText(
-          find.byKey(const Key('login_phone_field')),
-          '01019482731',
+          find.byKey(const Key('login_email_field')),
+          'ahmed@herafy.eg',
         );
         await tester.enterText(
           find.byKey(const Key('login_password_field')),
@@ -257,15 +262,14 @@ void main() {
         await tester.tap(find.byKey(const Key('login_submit_btn')));
         await tester.pumpAndSettle();
 
-        // Landed on Client shell with 5 tabs.
         expect(find.byKey(const Key('client_shell_scaffold')), findsOneWidget);
         expect(find.text('الخدمات'), findsOneWidget);
         expect(find.text('حاسبة التكلفة'), findsOneWidget);
 
-        // Switch to Account tab and logout.
         await tester.tap(find.byKey(const Key('shell_tab_4')));
         await tester.pumpAndSettle();
-        expect(find.text('01019482731'), findsOneWidget);
+        expect(find.text('أحمد حسن'), findsOneWidget);
+        expect(find.text('ahmed@herafy.eg'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('shell_logout_btn')));
         await tester.pumpAndSettle();
@@ -276,9 +280,8 @@ void main() {
     testWidgets(
       'Administrator login routes to AdminUnsupportedScreen and logs out cleanly',
       (WidgetTester tester) async {
-        when(() => repository.login(any())).thenAnswer(
-          (_) async => const AuthOperationResult(session: adminSession),
-        );
+        when(() => repository.login(any()))
+            .thenAnswer((_) async => adminSession);
 
         final controller = AuthController(
           repository: repository,
@@ -293,8 +296,8 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.enterText(
-          find.byKey(const Key('login_phone_field')),
-          '01000000001',
+          find.byKey(const Key('login_email_field')),
+          'admin@herafy.eg',
         );
         await tester.enterText(
           find.byKey(const Key('login_password_field')),
@@ -312,14 +315,18 @@ void main() {
     );
 
     testWidgets(
-      'Registration (Provider) -> OTP Verification -> Provider Shell',
+      'Registration (Craftsman) -> Email Confirmation -> Login Banner -> Provider Shell',
       (WidgetTester tester) async {
-        when(
-          () => repository.register(any()),
-        ).thenAnswer((_) async => const AuthOperationResult(requiresOtp: true));
-        when(() => repository.verifyOtp(any())).thenAnswer(
-          (_) async => const AuthOperationResult(session: providerSession),
+        when(() => repository.register(any())).thenAnswer(
+          (_) async => const RegisterResponse(
+            message: 'Registration successful.',
+            email: 'mohamed@herafy.eg',
+          ),
         );
+        when(() => repository.confirmEmail(any()))
+            .thenAnswer((_) async => 'Email confirmed successfully.');
+        when(() => repository.login(any()))
+            .thenAnswer((_) async => providerSession);
 
         final controller = AuthController(
           repository: repository,
@@ -343,8 +350,16 @@ void main() {
         await tester.tap(find.byKey(const Key('role_card_provider')));
         await tester.pump();
         await tester.enterText(
+          find.byKey(const Key('register_fullname_field')),
+          'محمد علي',
+        );
+        await tester.enterText(
+          find.byKey(const Key('register_email_field')),
+          'mohamed@herafy.eg',
+        );
+        await tester.enterText(
           find.byKey(const Key('register_phone_field')),
-          '01024859120',
+          '01112345678',
         );
         await tester.enterText(
           find.byKey(const Key('register_password_field')),
@@ -361,13 +376,21 @@ void main() {
         await tester.tap(find.byKey(const Key('register_submit_btn')));
         await tester.pumpAndSettle();
 
-        expect(find.text('تأكيد رقم الهاتف (SMS)'), findsOneWidget);
-        expect(find.text('01024859120'), findsOneWidget);
+        expect(find.text('تأكيد البريد الإلكتروني'), findsWidgets);
+        expect(find.text('mohamed@herafy.eg'), findsOneWidget);
 
+        // Typing/pasting 6th digit auto-submits without tapping otp_submit_btn.
         await tester.enterText(find.byKey(const Key('otp_pinput')), '482910');
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const Key('otp_submit_btn')));
+        // Confirm email returns to Login with green success banner & prefilled email.
+        expect(find.byKey(const Key('login_info_banner')), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const Key('login_password_field')),
+          'Provider123',
+        );
+        await tester.tap(find.byKey(const Key('login_submit_btn')));
         await tester.pumpAndSettle();
 
         expect(
@@ -380,14 +403,40 @@ void main() {
     );
 
     testWidgets(
-      'Forgot Password -> OTP -> Reset Password -> Success -> Login',
+      'Forgot Password -> Verify Reset Code (blocks invalid, unlocks Stage 2 on 200) -> Reset Password -> Success -> Login',
       (WidgetTester tester) async {
         when(() => repository.requestPasswordReset(any()))
-            .thenAnswer((_) async {});
-        when(() => repository.verifyOtp(any())).thenAnswer(
-          (_) async => const AuthOperationResult(resetToken: 'reset-ok'),
+            .thenAnswer((_) async => 'Received');
+        when(
+          () => repository.verifyResetCode(
+            any(
+              that: isA<VerifyResetCodeRequest>().having(
+                (VerifyResetCodeRequest r) => r.code,
+                'code',
+                '999999',
+              ),
+            ),
+          ),
+        ).thenThrow(
+          const ApiException(
+            'Invalid or expired reset code.',
+            statusCode: 400,
+            type: ApiErrorType.validation,
+          ),
         );
-        when(() => repository.resetPassword(any())).thenAnswer((_) async {});
+        when(
+          () => repository.verifyResetCode(
+            any(
+              that: isA<VerifyResetCodeRequest>().having(
+                (VerifyResetCodeRequest r) => r.code,
+                'code',
+                '112233',
+              ),
+            ),
+          ),
+        ).thenAnswer((_) async => 'Reset code is valid.');
+        when(() => repository.resetPassword(any()))
+            .thenAnswer((_) async => 'Password has been reset successfully.');
 
         final controller = AuthController(
           repository: repository,
@@ -407,19 +456,36 @@ void main() {
         expect(find.text('استعادة كلمة المرور'), findsOneWidget);
 
         await tester.enterText(
-          find.byKey(const Key('forgot_phone_field')),
-          '01019482731',
+          find.byKey(const Key('forgot_email_field')),
+          'ahmed@herafy.eg',
         );
         await tester.tap(find.byKey(const Key('forgot_submit_btn')));
         await tester.pumpAndSettle();
 
-        expect(find.text('تأكيد رقم الهاتف (SMS)'), findsOneWidget);
+        // Lands on Stage 1 (OTP only): password inputs are NOT visible yet.
+        expect(find.text('تأكيد رمز الاستعادة'), findsOneWidget);
+        expect(find.byKey(const Key('reset_stage_otp')), findsOneWidget);
+        expect(find.byKey(const Key('otp_pinput')), findsOneWidget);
+        expect(find.byKey(const Key('reset_password_field')), findsNothing);
+
+        // Wrong 6-digit code hits Backend and stays blocked on Stage 1.
+        await tester.enterText(find.byKey(const Key('otp_pinput')), '999999');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byKey(const Key('reset_stage_otp')), findsOneWidget);
+        expect(find.byKey(const Key('reset_password_field')), findsNothing);
+        expect(
+          find.text('رمز التحقق غير صحيح أو منتهي الصلاحية'),
+          findsOneWidget,
+        );
+
+        // Valid 6-digit code verifies with Backend and unlocks Stage 2.
         await tester.enterText(find.byKey(const Key('otp_pinput')), '112233');
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('otp_submit_btn')));
-        await tester.pumpAndSettle();
-
+        expect(find.byKey(const Key('reset_stage_password')), findsOneWidget);
         expect(find.text('تعيين كلمة مرور جديدة'), findsOneWidget);
+        expect(find.byKey(const Key('reset_password_field')), findsOneWidget);
+
         await tester.enterText(
           find.byKey(const Key('reset_password_field')),
           'Herafy2026',
@@ -428,6 +494,7 @@ void main() {
           find.byKey(const Key('reset_confirm_password_field')),
           'Herafy2026',
         );
+        await tester.ensureVisible(find.byKey(const Key('reset_submit_btn')));
         await tester.tap(find.byKey(const Key('reset_submit_btn')));
         await tester.pumpAndSettle();
 

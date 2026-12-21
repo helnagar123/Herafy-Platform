@@ -17,9 +17,15 @@ import 'package:flutter_application_1/features/auth/models/user_role.dart';
 
 /// Application-wide authentication state controller using [ChangeNotifier].
 ///
-/// Manages session restoration, login, registration, SMS OTP verification,
-/// resend cooldown countdown, password reset lifecycle, logout, and 401
-/// session-expiry handling.
+/// Aligned with the authoritative `Herafy.API` Module 1 contract:
+/// - Session restoration validated via `GET /api/auth/me`
+/// - Email + password login (`POST /api/auth/login`)
+/// - `Customer` / `Craftsman` registration (`POST /api/auth/register`)
+/// - 6-digit email confirmation (`POST /api/auth/confirm-email`) & resend
+///   (`POST /api/auth/resend-confirmation`) with `Retry-After` cooldown sync
+/// - Forgot password (`POST /api/auth/forgot-password`) + atomic password reset
+///   (`POST /api/auth/reset-password`)
+/// - Stateless local logout and 401 session-expiry handling
 class AuthController extends ChangeNotifier {
   /// Creates an [AuthController].
   AuthController({
@@ -37,19 +43,23 @@ class AuthController extends ChangeNotifier {
 
   AuthState _state;
   Timer? _otpTimer;
+  String? _pendingRestoreToken;
   bool _disposed = false;
 
   /// Current immutable authentication state.
   AuthState get state => _state;
 
   /// Active bearer token for attaching to authenticated API requests.
-  String? get accessToken => _state.session?.accessToken;
+  String? get accessToken =>
+      _state.session?.accessToken ?? _pendingRestoreToken;
 
-  /// Restores any previously persisted session from [StorageService] at boot.
+  /// Restores any previously persisted session from [StorageService] at boot
+  /// and validates it against `GET /api/auth/me`.
   Future<void> restoreSession() async {
     if (_state.status == AuthStatus.restoring) return;
     _emit(_state.copyWith(status: AuthStatus.restoring, clearFailure: true));
 
+    AuthSession? storedSession;
     try {
       final raw = await _storage.readString(AppConstants.authSessionStorageKey);
       if (raw == null || raw.trim().isEmpty) {
@@ -67,17 +77,76 @@ class AuthController extends ChangeNotifier {
         throw const FormatException('Stored session is not a JSON object.');
       }
 
-      final session = AuthSession.fromJson(decoded);
+      storedSession = AuthSession.fromJson(decoded);
+      if (storedSession.isExpired) {
+        LoggerService.warning(
+          'Stored session JWT has expired locally; clearing session.',
+          tag: 'AUTH',
+        );
+        await _storage.remove(AppConstants.authSessionStorageKey);
+        _emit(
+          _state.copyWith(
+            status: AuthStatus.unauthenticated,
+            clearSession: true,
+            failure: const AuthFailure.sessionExpired(),
+          ),
+        );
+        return;
+      }
+
+      _pendingRestoreToken = storedSession.accessToken;
+      final liveUser = await _repository.getCurrentUser();
+      final refreshedSession = storedSession.copyWith(user: liveUser);
+      await _persistSession(refreshedSession);
+
       LoggerService.info(
-        'Restored session for role ${session.user.role.toJson()}',
+        'Restored and verified session for role ${refreshedSession.user.role.toJson()}',
         tag: 'AUTH',
       );
       _emit(
         _state.copyWith(
           status: AuthStatus.authenticated,
-          session: session,
+          session: refreshedSession,
           clearFailure: true,
         ),
+      );
+    } on ApiException catch (error) {
+      if (error.type == ApiErrorType.unauthorized ||
+          error.type == ApiErrorType.forbidden) {
+        LoggerService.warning(
+          'Persisted session rejected by /api/auth/me; clearing session.',
+          tag: 'AUTH',
+        );
+        await _storage.remove(AppConstants.authSessionStorageKey);
+        _emit(
+          _state.copyWith(
+            status: AuthStatus.unauthenticated,
+            clearSession: true,
+            failure: const AuthFailure.sessionExpired(),
+          ),
+        );
+        return;
+      }
+
+      // Offline/transient network failure: retain valid non-expired cached session.
+      if (storedSession != null && !storedSession.isExpired) {
+        LoggerService.warning(
+          'Unable to reach /api/auth/me during restore; keeping cached non-expired session.',
+          tag: 'AUTH',
+        );
+        _emit(
+          _state.copyWith(
+            status: AuthStatus.authenticated,
+            session: storedSession,
+            clearFailure: true,
+          ),
+        );
+        return;
+      }
+
+      await _storage.remove(AppConstants.authSessionStorageKey);
+      _emit(
+        _state.copyWith(status: AuthStatus.unauthenticated, clearSession: true),
       );
     } catch (_) {
       LoggerService.warning(
@@ -88,53 +157,29 @@ class AuthController extends ChangeNotifier {
       _emit(
         _state.copyWith(status: AuthStatus.unauthenticated, clearSession: true),
       );
+    } finally {
+      _pendingRestoreToken = null;
     }
   }
 
-  /// Signs in with an Egyptian mobile [phone] and [password].
-  ///
-  /// Returns `true` if login succeeded (either authenticated or transitioned to OTP).
-  Future<bool> login({required String phone, required String password}) async {
+  /// Signs in with [email] and [password] via `POST /api/auth/login`.
+  Future<bool> login({required String email, required String password}) async {
     if (_state.isLoading) return false;
-    final normalizedPhone = Validators.normalizePhone(phone);
+    final normalizedEmail = Validators.normalizeEmail(email);
 
     _emit(
       _state.copyWith(
         isLoading: true,
         clearFailure: true,
+        clearInfoMessage: true,
         passwordResetCompleted: false,
       ),
     );
 
     try {
-      final result = await _repository.login(
-        LoginRequest(phone: normalizedPhone, password: password),
+      final session = await _repository.login(
+        LoginRequest(email: normalizedEmail, password: password),
       );
-
-      if (result.requiresOtp) {
-        _startOtpChallenge(
-          PendingOtpVerification(
-            phone: normalizedPhone,
-            purpose: OtpPurpose.registration,
-          ),
-        );
-        return true;
-      }
-
-      final session = result.session;
-      if (session == null) {
-        _emit(
-          _state.copyWith(
-            isLoading: false,
-            failure: const AuthFailure(
-              kind: AuthErrorKind.generic,
-              title: 'تعذر تسجيل الدخول',
-              message: 'استجابة الخادم غير مكتملة. يرجى المحاولة مرة أخرى.',
-            ),
-          ),
-        );
-        return false;
-      }
 
       await _persistSession(session);
       _cancelOtpTimer();
@@ -145,6 +190,8 @@ class AuthController extends ChangeNotifier {
           isLoading: false,
           clearPendingVerification: true,
           clearPasswordReset: true,
+          clearInfoMessage: true,
+          clearPrefilledEmail: true,
           clearFailure: true,
           otpResendSecondsRemaining: 0,
         ),
@@ -156,7 +203,7 @@ class AuthController extends ChangeNotifier {
           isLoading: false,
           failure: AuthFailure.fromApiException(
             error,
-            phoneForAction: normalizedPhone,
+            emailForAction: normalizedEmail,
           ),
         ),
       );
@@ -176,13 +223,14 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Registers a new [UserRole.client] or [UserRole.serviceProvider] account.
-  ///
-  /// Returns `true` when registration triggers OTP verification.
+  /// Registers a new `Customer` ([UserRole.client]) or `Craftsman`
+  /// ([UserRole.serviceProvider]) account via `POST /api/auth/register`.
   Future<bool> register({
-    required UserRole role,
-    required String phone,
+    required String fullName,
+    required String email,
+    required String phoneNumber,
     required String password,
+    required UserRole role,
   }) async {
     if (_state.isLoading) return false;
     if (role == UserRole.administrator) {
@@ -198,36 +246,27 @@ class AuthController extends ChangeNotifier {
       return false;
     }
 
-    final normalizedPhone = Validators.normalizePhone(phone);
+    final normalizedEmail = Validators.normalizeEmail(email);
+    final normalizedPhone = Validators.normalizePhone(phoneNumber);
     _emit(_state.copyWith(isLoading: true, clearFailure: true));
 
     try {
-      final result = await _repository.register(
-        RegisterRequest(role: role, phone: normalizedPhone, password: password),
-      );
-
-      if (result.session != null && !result.requiresOtp) {
-        await _persistSession(result.session!);
-        _cancelOtpTimer();
-        _emit(
-          _state.copyWith(
-            status: AuthStatus.authenticated,
-            session: result.session,
-            isLoading: false,
-            clearPendingVerification: true,
-            clearFailure: true,
-            otpResendSecondsRemaining: 0,
-          ),
-        );
-        return true;
-      }
-
-      _startOtpChallenge(
-        PendingOtpVerification(
-          phone: normalizedPhone,
-          purpose: OtpPurpose.registration,
+      final response = await _repository.register(
+        RegisterRequest(
+          fullName: fullName.trim(),
+          email: normalizedEmail,
+          phoneNumber: normalizedPhone,
+          password: password,
           role: role,
         ),
+      );
+
+      final targetEmail = response.email.trim().isNotEmpty
+          ? Validators.normalizeEmail(response.email)
+          : normalizedEmail;
+
+      _startOtpChallenge(
+        PendingEmailVerification(email: targetEmail, role: role),
       );
       return true;
     } on ApiException catch (error) {
@@ -236,7 +275,7 @@ class AuthController extends ChangeNotifier {
           isLoading: false,
           failure: AuthFailure.fromApiException(
             error,
-            phoneForAction: normalizedPhone,
+            emailForAction: normalizedEmail,
           ),
         ),
       );
@@ -256,34 +295,39 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Initiates SMS verification for an existing unverified phone number
-  /// (e.g., from the `phoneNotVerified` alert action on Login).
-  Future<bool> initiatePhoneVerification(String phone) async {
+  /// Initiates email OTP verification for an unconfirmed account
+  /// (e.g., from the `emailNotVerified` alert action on Login).
+  ///
+  /// If Backend returns `429` because a code was already sent within the last
+  /// 60 seconds, still opens the verification step synced to `Retry-After` so
+  /// the user can immediately enter the code already in their inbox.
+  Future<bool> initiateEmailVerification(String email) async {
     if (_state.isLoading) return false;
-    final normalizedPhone = Validators.normalizePhone(phone);
+    final normalizedEmail = Validators.normalizeEmail(email);
     _emit(_state.copyWith(isLoading: true, clearFailure: true));
 
     try {
-      await _repository.resendOtp(
-        ResendOtpRequest(
-          phone: normalizedPhone,
-          purpose: OtpPurpose.registration,
-        ),
+      await _repository.resendConfirmation(
+        ResendConfirmationRequest(email: normalizedEmail),
       );
-      _startOtpChallenge(
-        PendingOtpVerification(
-          phone: normalizedPhone,
-          purpose: OtpPurpose.registration,
-        ),
-      );
+      _startOtpChallenge(PendingEmailVerification(email: normalizedEmail));
       return true;
     } on ApiException catch (error) {
+      if (error.type == ApiErrorType.rateLimited &&
+          error.retryAfterSeconds != null &&
+          error.retryAfterSeconds! > 0) {
+        _startOtpChallenge(
+          PendingEmailVerification(email: normalizedEmail),
+          cooldownOverrideSeconds: error.retryAfterSeconds,
+        );
+        return true;
+      }
       _emit(
         _state.copyWith(
           isLoading: false,
           failure: AuthFailure.fromApiException(
             error,
-            phoneForAction: normalizedPhone,
+            emailForAction: normalizedEmail,
           ),
         ),
       );
@@ -299,10 +343,12 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Verifies the entered 6-digit SMS [code] for the active [PendingOtpVerification].
+  /// Confirms the user's email address with the 6-digit [code] via
+  /// `POST /api/auth/confirm-email`.
   ///
-  /// Returns `true` when verification succeeded.
-  Future<bool> verifyOtp(String code) async {
+  /// Backend returns `{ message }` without a JWT; on success this sets an
+  /// informative Arabic banner and pre-fills the confirmed email on Login.
+  Future<bool> verifyEmailOtp(String code) async {
     final pending = _state.pendingVerification;
     if (_state.isLoading || pending == null) return false;
 
@@ -310,66 +356,19 @@ class AuthController extends ChangeNotifier {
     _emit(_state.copyWith(isLoading: true, clearFailure: true));
 
     try {
-      final result = await _repository.verifyOtp(
-        OtpVerifyRequest(
-          phone: pending.phone,
-          code: normalizedCode,
-          purpose: pending.purpose,
-        ),
+      await _repository.confirmEmail(
+        ConfirmEmailRequest(email: pending.email, code: normalizedCode),
       );
 
       _cancelOtpTimer();
-
-      if (pending.purpose == OtpPurpose.passwordReset) {
-        final resetToken = result.resetToken;
-        if (resetToken == null || resetToken.isEmpty) {
-          _emit(
-            _state.copyWith(
-              isLoading: false,
-              failure: const AuthFailure(
-                kind: AuthErrorKind.generic,
-                title: 'تعذر التحقق من الرمز',
-                message: 'لم يتم استلام تصريح إعادة التعيين من الخادم.',
-              ),
-            ),
-          );
-          return false;
-        }
-        _emit(
-          _state.copyWith(
-            isLoading: false,
-            clearPendingVerification: true,
-            otpResendSecondsRemaining: 0,
-            passwordResetPhone: pending.phone,
-            passwordResetToken: resetToken,
-            passwordResetCompleted: false,
-            clearFailure: true,
-          ),
-        );
-        return true;
-      }
-
-      if (result.session != null) {
-        await _persistSession(result.session!);
-        _emit(
-          _state.copyWith(
-            status: AuthStatus.authenticated,
-            session: result.session,
-            isLoading: false,
-            clearPendingVerification: true,
-            otpResendSecondsRemaining: 0,
-            clearFailure: true,
-          ),
-        );
-        return true;
-      }
-
       _emit(
         _state.copyWith(
           status: AuthStatus.unauthenticated,
           isLoading: false,
           clearPendingVerification: true,
           otpResendSecondsRemaining: 0,
+          infoMessage: 'تم تأكيد بريدك الإلكتروني بنجاح. يمكنك الآن تسجيل الدخول إلى حسابك.',
+          prefilledEmail: pending.email,
           clearFailure: true,
         ),
       );
@@ -380,7 +379,7 @@ class AuthController extends ChangeNotifier {
           isLoading: false,
           failure: AuthFailure.fromApiException(
             error,
-            phoneForAction: pending.phone,
+            emailForAction: pending.email,
             isOtpContext: true,
           ),
         ),
@@ -397,8 +396,8 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Requests a new SMS OTP code once the resend cooldown reaches zero.
-  Future<bool> resendOtp() async {
+  /// Requests a fresh email confirmation code via `POST /api/auth/resend-confirmation`.
+  Future<bool> resendConfirmationOtp() async {
     final pending = _state.pendingVerification;
     if (_state.isLoading ||
         pending == null ||
@@ -409,18 +408,23 @@ class AuthController extends ChangeNotifier {
     _emit(_state.copyWith(isLoading: true, clearFailure: true));
 
     try {
-      await _repository.resendOtp(
-        ResendOtpRequest(phone: pending.phone, purpose: pending.purpose),
+      await _repository.resendConfirmation(
+        ResendConfirmationRequest(email: pending.email),
       );
       _startOtpChallenge(pending);
       return true;
     } on ApiException catch (error) {
+      if (error.type == ApiErrorType.rateLimited &&
+          error.retryAfterSeconds != null &&
+          error.retryAfterSeconds! > 0) {
+        _startCountdown(error.retryAfterSeconds!);
+      }
       _emit(
         _state.copyWith(
           isLoading: false,
           failure: AuthFailure.fromApiException(
             error,
-            phoneForAction: pending.phone,
+            emailForAction: pending.email,
             isOtpContext: true,
           ),
         ),
@@ -437,14 +441,16 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Requests a password-reset SMS OTP for the registered Egyptian [phone].
-  Future<bool> requestPasswordReset(String phone) async {
+  /// Requests a password-reset email OTP via `POST /api/auth/forgot-password`
+  /// and transitions into unified `ResetPasswordScreen`.
+  Future<bool> requestPasswordReset(String email) async {
     if (_state.isLoading) return false;
-    final normalizedPhone = Validators.normalizePhone(phone);
+    final normalizedEmail = Validators.normalizeEmail(email);
     _emit(
       _state.copyWith(
         isLoading: true,
         clearFailure: true,
+        clearInfoMessage: true,
         clearPasswordReset: true,
         passwordResetCompleted: false,
       ),
@@ -452,14 +458,19 @@ class AuthController extends ChangeNotifier {
 
     try {
       await _repository.requestPasswordReset(
-        ForgotPasswordRequest(phone: normalizedPhone),
+        ForgotPasswordRequest(email: normalizedEmail),
       );
-      _startOtpChallenge(
-        PendingOtpVerification(
-          phone: normalizedPhone,
-          purpose: OtpPurpose.passwordReset,
+      _cancelOtpTimer();
+      _emit(
+        _state.copyWith(
+          isLoading: false,
+          passwordResetEmail: normalizedEmail,
+          passwordResetCompleted: false,
+          otpResendSecondsRemaining: _otpCooldownSeconds,
+          clearFailure: true,
         ),
       );
+      _startCountdown(_otpCooldownSeconds);
       return true;
     } on ApiException catch (error) {
       _emit(
@@ -467,7 +478,7 @@ class AuthController extends ChangeNotifier {
           isLoading: false,
           failure: AuthFailure.fromApiException(
             error,
-            phoneForAction: normalizedPhone,
+            emailForAction: normalizedEmail,
           ),
         ),
       );
@@ -483,27 +494,77 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Submits a new password after password-reset OTP verification.
-  Future<bool> resetPassword(String newPassword) async {
-    if (_state.isLoading || !_state.canResetPassword) return false;
+  /// Resends the password-reset email OTP once cooldown reaches zero.
+  Future<bool> resendPasswordResetCode() async {
+    final email = _state.passwordResetEmail;
+    if (_state.isLoading ||
+        email == null ||
+        email.isEmpty ||
+        _state.otpResendSecondsRemaining > 0) {
+      return false;
+    }
 
-    final phone = _state.passwordResetPhone!;
-    final token = _state.passwordResetToken!;
-    _emit(_state.copyWith(isLoading: true, clearFailure: true));
-
+    _emit(
+      _state.copyWith(
+        isLoading: true,
+        clearVerifiedResetCode: true,
+        clearFailure: true,
+      ),
+    );
     try {
-      await _repository.resetPassword(
-        ResetPasswordRequest(
-          phone: phone,
-          resetToken: token,
-          newPassword: newPassword,
-        ),
+      await _repository.requestPasswordReset(
+        ForgotPasswordRequest(email: email),
       );
       _emit(
         _state.copyWith(
           isLoading: false,
-          clearPasswordReset: true,
-          passwordResetCompleted: true,
+          clearVerifiedResetCode: true,
+          otpResendSecondsRemaining: _otpCooldownSeconds,
+          clearFailure: true,
+        ),
+      );
+      _startCountdown(_otpCooldownSeconds);
+      return true;
+    } on ApiException catch (error) {
+      _emit(
+        _state.copyWith(
+          isLoading: false,
+          failure: AuthFailure.fromApiException(
+            error,
+            emailForAction: email,
+            isResetContext: true,
+          ),
+        ),
+      );
+      return false;
+    } catch (_) {
+      _emit(
+        _state.copyWith(
+          isLoading: false,
+          failure: const AuthFailure.networkError(),
+        ),
+      );
+      return false;
+    }
+  }
+
+  /// Verifies the 6-digit password reset [code] against Backend
+  /// `POST /api/auth/verify-reset-code` before unlocking the new-password stage.
+  Future<bool> verifyResetCode(String code) async {
+    if (_state.isLoading || !_state.canResetPassword) return false;
+
+    final email = _state.passwordResetEmail!;
+    final normalizedCode = Validators.normalizeDigits(code).trim();
+    _emit(_state.copyWith(isLoading: true, clearFailure: true));
+
+    try {
+      await _repository.verifyResetCode(
+        VerifyResetCodeRequest(email: email, code: normalizedCode),
+      );
+      _emit(
+        _state.copyWith(
+          isLoading: false,
+          verifiedResetCode: normalizedCode,
           clearFailure: true,
         ),
       );
@@ -512,7 +573,87 @@ class AuthController extends ChangeNotifier {
       _emit(
         _state.copyWith(
           isLoading: false,
-          failure: AuthFailure.fromApiException(error),
+          clearVerifiedResetCode: true,
+          failure: AuthFailure.fromApiException(
+            error,
+            emailForAction: email,
+            isResetContext: true,
+          ),
+        ),
+      );
+      return false;
+    } catch (_) {
+      _emit(
+        _state.copyWith(
+          isLoading: false,
+          clearVerifiedResetCode: true,
+          failure: const AuthFailure.otpInvalid(),
+        ),
+      );
+      return false;
+    }
+  }
+
+  /// Clears the verified reset OTP to return from Stage 2 (New Password)
+  /// back to Stage 1 (OTP Entry).
+  void clearVerifiedResetCode() {
+    if (_state.verifiedResetCode == null && _state.failure == null) return;
+    _emit(_state.copyWith(clearVerifiedResetCode: true, clearFailure: true));
+  }
+
+  /// Submits the verified reset [code] and [newPassword] via
+  /// `POST /api/auth/reset-password`.
+  Future<bool> resetPassword({
+    String? code,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    if (_state.isLoading || !_state.canResetPassword) return false;
+
+    final email = _state.passwordResetEmail!;
+    final effectiveCode = Validators.normalizeDigits(
+      code ?? _state.verifiedResetCode ?? '',
+    ).trim();
+    if (effectiveCode.isEmpty) return false;
+
+    _emit(_state.copyWith(isLoading: true, clearFailure: true));
+
+    try {
+      await _repository.resetPassword(
+        ResetPasswordRequest(
+          email: email,
+          code: effectiveCode,
+          newPassword: newPassword,
+          confirmPassword: confirmPassword,
+        ),
+      );
+      _cancelOtpTimer();
+      _emit(
+        _state.copyWith(
+          isLoading: false,
+          clearPasswordReset: true,
+          otpResendSecondsRemaining: 0,
+          passwordResetCompleted: true,
+          prefilledEmail: email,
+          clearFailure: true,
+        ),
+      );
+      return true;
+    } on ApiException catch (error) {
+      final failure = AuthFailure.fromApiException(
+        error,
+        emailForAction: email,
+        isResetContext: true,
+      );
+      final shouldReturnToCodeStage =
+          failure.kind == AuthErrorKind.otpInvalid ||
+          failure.kind == AuthErrorKind.otpExpired ||
+          failure.kind == AuthErrorKind.rateLimited;
+      _emit(
+        _state.copyWith(
+          isLoading: false,
+          clearVerifiedResetCode: shouldReturnToCodeStage,
+          failure: failure,
         ),
       );
       return false;
@@ -537,12 +678,32 @@ class AuthController extends ChangeNotifier {
     _emit(_state.copyWith(passwordResetCompleted: false, clearFailure: true));
   }
 
-  /// Cancels an active OTP step when navigating back.
+  /// Cancels an active email confirmation OTP step when navigating back.
   void cancelPendingOtp() {
     _cancelOtpTimer();
+    if (_state.pendingVerification == null &&
+        _state.otpResendSecondsRemaining == 0) {
+      return;
+    }
     _emit(
       _state.copyWith(
         clearPendingVerification: true,
+        otpResendSecondsRemaining: 0,
+        clearFailure: true,
+      ),
+    );
+  }
+
+  /// Cancels an active password reset step when navigating back.
+  void cancelPasswordReset() {
+    _cancelOtpTimer();
+    if (_state.passwordResetEmail == null &&
+        _state.otpResendSecondsRemaining == 0) {
+      return;
+    }
+    _emit(
+      _state.copyWith(
+        clearPasswordReset: true,
         otpResendSecondsRemaining: 0,
         clearFailure: true,
       ),
@@ -555,21 +716,16 @@ class AuthController extends ChangeNotifier {
     _emit(_state.copyWith(clearFailure: true));
   }
 
-  /// Signs out the current user and clears persisted session tokens.
+  /// Clears the positive info banner on Login.
+  void clearInfoMessage() {
+    if (_state.infoMessage == null) return;
+    _emit(_state.copyWith(clearInfoMessage: true));
+  }
+
+  /// Signs out the current user and clears persisted JWT tokens locally
+  /// (Backend uses stateless JWT without a server-side logout endpoint).
   Future<void> logout() async {
-    final refreshToken = _state.session?.refreshToken;
     _cancelOtpTimer();
-
-    try {
-      await _repository.logout(refreshToken: refreshToken);
-    } catch (_) {
-      // Always clear local session even if backend logout fails offline.
-      LoggerService.warning(
-        'Remote logout call failed; proceeding with local session cleanup.',
-        tag: 'AUTH',
-      );
-    }
-
     await _storage.remove(AppConstants.authSessionStorageKey);
     _emit(const AuthState(status: AuthStatus.unauthenticated));
   }
@@ -587,18 +743,30 @@ class AuthController extends ChangeNotifier {
     );
   }
 
-  void _startOtpChallenge(PendingOtpVerification challenge) {
+  void _startOtpChallenge(
+    PendingEmailVerification challenge, {
+    int? cooldownOverrideSeconds,
+  }) {
+    final seconds = cooldownOverrideSeconds ?? _otpCooldownSeconds;
     _cancelOtpTimer();
     _emit(
       _state.copyWith(
         isLoading: false,
         pendingVerification: challenge,
-        otpResendSecondsRemaining: _otpCooldownSeconds,
+        otpResendSecondsRemaining: seconds,
         clearFailure: true,
       ),
     );
+    _startCountdown(seconds);
+  }
 
-    if (_otpCooldownSeconds <= 0) return;
+  void _startCountdown(int seconds) {
+    _cancelOtpTimer();
+    if (seconds <= 0) return;
+
+    if (_state.otpResendSecondsRemaining != seconds) {
+      _emit(_state.copyWith(otpResendSecondsRemaining: seconds));
+    }
 
     _otpTimer = Timer.periodic(_timerTick, (Timer timer) {
       if (_disposed) {

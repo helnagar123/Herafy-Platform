@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,6 +6,7 @@ import 'package:flutter_application_1/core/routing/app_routes.dart';
 import 'package:flutter_application_1/core/theme/app_text_styles.dart';
 import 'package:flutter_application_1/core/utils/extensions.dart';
 import 'package:flutter_application_1/core/utils/validators.dart';
+import 'package:flutter_application_1/core/widgets/app_alert_banner.dart';
 import 'package:flutter_application_1/core/widgets/app_text_field.dart';
 import 'package:flutter_application_1/core/widgets/curtain_transition.dart';
 import 'package:flutter_application_1/core/widgets/primary_button.dart';
@@ -14,8 +14,8 @@ import 'package:flutter_application_1/features/auth/controllers/auth_controller.
 import 'package:flutter_application_1/features/auth/widgets/auth_failure_banner.dart';
 import 'package:flutter_application_1/features/auth/widgets/auth_header.dart';
 
-/// Authentication Login screen with Creative Arch Header, Curtain Reveal
-/// animations, and Light / Warm Dark Mode support.
+/// Authentication Login screen aligned with `POST /api/auth/login` (email +
+/// password), Creative Arch Header, Curtain Reveal, and Light / Warm Dark Mode.
 class LoginScreen extends StatefulWidget {
   /// Creates a [LoginScreen].
   const LoginScreen({super.key, required this.controller, this.onToggleTheme});
@@ -29,16 +29,36 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _phoneController = TextEditingController();
+  final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _phoneFocusNode = FocusNode();
+  final _emailFocusNode = FocusNode();
   final _passwordFocusNode = FocusNode();
+  String? _lastAppliedPrefill;
+
+  @override
+  void initState() {
+    super.initState();
+    _applyPrefilledEmail();
+    widget.controller.addListener(_applyPrefilledEmail);
+  }
+
+  void _applyPrefilledEmail() {
+    final prefilled = widget.controller.state.prefilledEmail;
+    if (prefilled != null &&
+        prefilled.isNotEmpty &&
+        prefilled != _lastAppliedPrefill &&
+        _emailController.text.trim().isEmpty) {
+      _emailController.text = prefilled;
+      _lastAppliedPrefill = prefilled;
+    }
+  }
 
   @override
   void dispose() {
-    _phoneController.dispose();
+    widget.controller.removeListener(_applyPrefilledEmail);
+    _emailController.dispose();
     _passwordController.dispose();
-    _phoneFocusNode.dispose();
+    _emailFocusNode.dispose();
     _passwordFocusNode.dispose();
     super.dispose();
   }
@@ -47,30 +67,27 @@ class _LoginScreenState extends State<LoginScreen> {
     widget.controller.clearError();
     if (!_formKey.currentState!.validate()) return;
 
-    final succeeded = await widget.controller.login(
-      phone: _phoneController.text,
+    await widget.controller.login(
+      email: _emailController.text,
       password: _passwordController.text,
     );
-
-    if (!mounted || !succeeded) return;
-    if (widget.controller.state.hasPendingOtp) {
-      context.push(AppRoutes.otpVerification);
-    }
   }
 
-  Future<void> _handleVerifyPhone(String phone) async {
-    final initiated = await widget.controller.initiatePhoneVerification(phone);
+  Future<void> _handleVerifyEmail(String email) async {
+    final initiated = await widget.controller.initiateEmailVerification(email);
     if (!mounted || !initiated) return;
     context.push(AppRoutes.otpVerification);
   }
 
   void _goToForgotPassword() {
     widget.controller.clearError();
+    widget.controller.clearInfoMessage();
     context.push(AppRoutes.forgotPassword);
   }
 
   void _goToRegister() {
     widget.controller.clearError();
+    widget.controller.clearInfoMessage();
     context.push(AppRoutes.register);
   }
 
@@ -84,6 +101,7 @@ class _LoginScreenState extends State<LoginScreen> {
         final state = widget.controller.state;
         final isLoading = state.isLoading;
         final failure = state.failure;
+        final infoMessage = state.infoMessage;
 
         return Scaffold(
           backgroundColor: colors.background,
@@ -96,7 +114,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   showLogo: true,
                   stepLabel: 'دخول آمن',
                   title: 'تسجيل الدخول إلى حرفي',
-                  subtitle: 'الدخول برقم الهاتف المصري المسجل فقط (لا يُستخدم البريد الإلكتروني للدخول)',
+                  subtitle: 'سجّل الدخول باستخدام بريدك الإلكتروني المسجل وكلمة المرور للوصول إلى حسابك.',
                   onToggleTheme: widget.onToggleTheme,
                 ),
                 Transform.translate(
@@ -126,17 +144,30 @@ class _LoginScreenState extends State<LoginScreen> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.stretch,
                                         children: [
+                                          if (infoMessage != null &&
+                                              failure == null) ...[
+                                            AppAlertBanner(
+                                              key: const Key(
+                                                'login_info_banner',
+                                              ),
+                                              title:
+                                                  'تم تأكيد البريد الإلكتروني',
+                                              message: infoMessage,
+                                              tone: AppAlertTone.success,
+                                            ),
+                                            const SizedBox(height: 16),
+                                          ],
                                           if (failure != null) ...[
                                             AuthFailureBanner(
                                               failure: failure,
                                               onRetry: () {
                                                 widget.controller.clearError();
-                                                _phoneFocusNode.requestFocus();
+                                                _emailFocusNode.requestFocus();
                                               },
-                                              onVerifyPhone:
-                                                  failure.phoneForAction != null
-                                                  ? () => _handleVerifyPhone(
-                                                      failure.phoneForAction!,
+                                              onVerifyEmail:
+                                                  failure.emailForAction != null
+                                                  ? () => _handleVerifyEmail(
+                                                      failure.emailForAction!,
                                                     )
                                                   : null,
                                               onDismissSessionExpired:
@@ -145,34 +176,26 @@ class _LoginScreenState extends State<LoginScreen> {
                                             const SizedBox(height: 16),
                                           ],
                                           AppTextField(
-                                            key: const Key('login_phone_field'),
-                                            label: 'رقم الهاتف',
-                                            controller: _phoneController,
-                                            focusNode: _phoneFocusNode,
+                                            key: const Key('login_email_field'),
+                                            label: 'البريد الإلكتروني',
+                                            controller: _emailController,
+                                            focusNode: _emailFocusNode,
                                             isRequired: true,
                                             forceLtr: true,
                                             enabled: !isLoading,
-                                            hintText: '01012345678',
-                                            prefixIcon: Icons.phone_outlined,
-                                            keyboardType: TextInputType.phone,
+                                            hintText: 'name@example.com',
+                                            prefixIcon: Icons.email_outlined,
+                                            keyboardType:
+                                                TextInputType.emailAddress,
                                             textInputAction:
                                                 TextInputAction.next,
-                                            maxLength: 11,
-                                            inputFormatters: <TextInputFormatter>[
-                                              FilteringTextInputFormatter.allow(
-                                                RegExp(r'[0-9٠-٩۰-۹]'),
-                                              ),
-                                            ],
                                             autofillHints: const <String>[
-                                              AutofillHints.telephoneNumber,
+                                              AutofillHints.email,
                                             ],
                                             errorText: failure?.firstFieldError(
-                                              const <String>[
-                                                'phone',
-                                                'phoneNumber',
-                                              ],
+                                              const <String>['email', 'Email'],
                                             ),
-                                            validator: Validators.egyptianPhone,
+                                            validator: Validators.email,
                                             onChanged: (_) =>
                                                 widget.controller.clearError(),
                                             onFieldSubmitted: (_) =>
@@ -199,7 +222,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                               AutofillHints.password,
                                             ],
                                             errorText: failure?.firstFieldError(
-                                              const <String>['password'],
+                                              const <String>[
+                                                'password',
+                                                'Password',
+                                              ],
                                             ),
                                             validator: Validators.loginPassword,
                                             onChanged: (_) =>

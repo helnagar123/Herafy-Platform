@@ -47,7 +47,17 @@ public class OtpService(
         return new OtpIssueResult(OtpIssueStatus.Issued, Code: code);
     }
 
-    public async Task<OtpVerifyStatus> VerifyAsync(string destination, string code, OtpPurpose purpose)
+    public Task<OtpVerifyStatus> CheckAsync(string destination, string code, OtpPurpose purpose)
+        => EvaluateAsync(destination, code, purpose, consumeOnSuccess: false);
+
+    public Task<OtpVerifyStatus> VerifyAsync(string destination, string code, OtpPurpose purpose)
+        => EvaluateAsync(destination, code, purpose, consumeOnSuccess: true);
+
+    private async Task<OtpVerifyStatus> EvaluateAsync(
+        string destination,
+        string code,
+        OtpPurpose purpose,
+        bool consumeOnSuccess)
     {
         var otp = await dbContext.Otps
             .Where(o => o.Destination == destination && o.Purpose == purpose && o.UsedAt == null)
@@ -77,8 +87,12 @@ public class OtpService(
             return OtpVerifyStatus.Invalid;
         }
 
-        otp.UsedAt = now;
-        await dbContext.SaveChangesAsync();
+        if (consumeOnSuccess)
+        {
+            otp.UsedAt = now;
+            await dbContext.SaveChangesAsync();
+        }
+
         return OtpVerifyStatus.Success;
     }
 

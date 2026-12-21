@@ -8,7 +8,7 @@ enum AuthStatus {
   /// App has not started restoring local session yet.
   initial,
 
-  /// App is reading secure storage to restore an existing session.
+  /// App is restoring and validating a persisted session via `GET /api/auth/me`.
   restoring,
 
   /// No active authenticated session.
@@ -27,9 +27,11 @@ class AuthState {
     this.isLoading = false,
     this.pendingVerification,
     this.otpResendSecondsRemaining = 0,
-    this.passwordResetPhone,
-    this.passwordResetToken,
+    this.passwordResetEmail,
+    this.verifiedResetCode,
     this.passwordResetCompleted = false,
+    this.infoMessage,
+    this.prefilledEmail,
     this.failure,
   });
 
@@ -39,23 +41,29 @@ class AuthState {
   /// Active authenticated session, or `null` when unauthenticated.
   final AuthSession? session;
 
-  /// True while an auth request (login, register, OTP, reset) is in flight.
+  /// True while an auth request (login, register, confirm, reset) is in flight.
   final bool isLoading;
 
-  /// Active OTP challenge when waiting for SMS verification.
-  final PendingOtpVerification? pendingVerification;
+  /// Active email confirmation challenge when waiting for the 6-digit OTP.
+  final PendingEmailVerification? pendingVerification;
 
   /// Remaining seconds before OTP resend is re-enabled (`0` means enabled).
   final int otpResendSecondsRemaining;
 
-  /// Phone number authorized to set a new password after OTP verification.
-  final String? passwordResetPhone;
+  /// Email address currently resetting its password via `ResetPasswordScreen`.
+  final String? passwordResetEmail;
 
-  /// Backend-issued reset token after password-reset OTP verification.
-  final String? passwordResetToken;
+  /// 6-digit reset OTP verified against `POST /api/auth/verify-reset-code`.
+  final String? verifiedResetCode;
 
   /// True immediately after a password reset completes until user returns to Login.
   final bool passwordResetCompleted;
+
+  /// Positive confirmation banner displayed on Login (e.g. after email confirmation).
+  final String? infoMessage;
+
+  /// Optional email to pre-fill on Login after confirming email or resetting password.
+  final String? prefilledEmail;
 
   /// Latest user-facing authentication failure, if any.
   final AuthFailure? failure;
@@ -67,15 +75,18 @@ class AuthState {
   bool get isAuthenticated =>
       status == AuthStatus.authenticated && session != null;
 
-  /// Whether an OTP verification challenge is currently active.
+  /// Whether an email confirmation OTP challenge is currently active.
   bool get hasPendingOtp => pendingVerification != null;
 
-  /// Whether the user has passed password-reset OTP and can set a new password.
+  /// Whether the user has initiated password reset and can verify their OTP code.
   bool get canResetPassword =>
-      passwordResetPhone != null &&
-      passwordResetPhone!.isNotEmpty &&
-      passwordResetToken != null &&
-      passwordResetToken!.isNotEmpty;
+      passwordResetEmail != null && passwordResetEmail!.isNotEmpty;
+
+  /// Whether the user's reset OTP has been verified by Backend and Stage 2 is unlocked.
+  bool get hasVerifiedResetCode =>
+      canResetPassword &&
+      verifiedResetCode != null &&
+      verifiedResetCode!.isNotEmpty;
 
   /// Returns a copy with selectively updated fields.
   AuthState copyWith({
@@ -83,13 +94,18 @@ class AuthState {
     AuthSession? session,
     bool clearSession = false,
     bool? isLoading,
-    PendingOtpVerification? pendingVerification,
+    PendingEmailVerification? pendingVerification,
     bool clearPendingVerification = false,
     int? otpResendSecondsRemaining,
-    String? passwordResetPhone,
-    String? passwordResetToken,
+    String? passwordResetEmail,
     bool clearPasswordReset = false,
+    String? verifiedResetCode,
+    bool clearVerifiedResetCode = false,
     bool? passwordResetCompleted,
+    String? infoMessage,
+    bool clearInfoMessage = false,
+    String? prefilledEmail,
+    bool clearPrefilledEmail = false,
     AuthFailure? failure,
     bool clearFailure = false,
   }) {
@@ -102,14 +118,18 @@ class AuthState {
           : (pendingVerification ?? this.pendingVerification),
       otpResendSecondsRemaining:
           otpResendSecondsRemaining ?? this.otpResendSecondsRemaining,
-      passwordResetPhone: clearPasswordReset
+      passwordResetEmail: clearPasswordReset
           ? null
-          : (passwordResetPhone ?? this.passwordResetPhone),
-      passwordResetToken: clearPasswordReset
+          : (passwordResetEmail ?? this.passwordResetEmail),
+      verifiedResetCode: (clearPasswordReset || clearVerifiedResetCode)
           ? null
-          : (passwordResetToken ?? this.passwordResetToken),
+          : (verifiedResetCode ?? this.verifiedResetCode),
       passwordResetCompleted:
           passwordResetCompleted ?? this.passwordResetCompleted,
+      infoMessage: clearInfoMessage ? null : (infoMessage ?? this.infoMessage),
+      prefilledEmail: clearPrefilledEmail
+          ? null
+          : (prefilledEmail ?? this.prefilledEmail),
       failure: clearFailure ? null : (failure ?? this.failure),
     );
   }
@@ -123,9 +143,11 @@ class AuthState {
         other.isLoading == isLoading &&
         other.pendingVerification == pendingVerification &&
         other.otpResendSecondsRemaining == otpResendSecondsRemaining &&
-        other.passwordResetPhone == passwordResetPhone &&
-        other.passwordResetToken == passwordResetToken &&
+        other.passwordResetEmail == passwordResetEmail &&
+        other.verifiedResetCode == verifiedResetCode &&
         other.passwordResetCompleted == passwordResetCompleted &&
+        other.infoMessage == infoMessage &&
+        other.prefilledEmail == prefilledEmail &&
         other.failure == failure;
   }
 
@@ -136,9 +158,11 @@ class AuthState {
     isLoading,
     pendingVerification,
     otpResendSecondsRemaining,
-    passwordResetPhone,
-    passwordResetToken,
+    passwordResetEmail,
+    verifiedResetCode,
     passwordResetCompleted,
+    infoMessage,
+    prefilledEmail,
     failure,
   );
 }

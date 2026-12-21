@@ -15,6 +15,8 @@ import type {
   ResendConfirmationResponseDto,
   ResetPasswordRequestDto,
   ResetPasswordResponseDto,
+  VerifyResetCodeRequestDto,
+  VerifyResetCodeResponseDto,
 } from "../types/auth.types";
 import { fromBackendRoles } from "./route-helpers";
 
@@ -82,6 +84,16 @@ export const authService = {
   ): Promise<ForgotPasswordResponseDto> {
     return apiClient.post<ForgotPasswordResponseDto>(
       API_ENDPOINTS.AUTH.FORGOT_PASSWORD,
+      payload,
+      { skipAuth: true },
+    );
+  },
+
+  verifyResetCode(
+    payload: VerifyResetCodeRequestDto,
+  ): Promise<VerifyResetCodeResponseDto> {
+    return apiClient.post<VerifyResetCodeResponseDto>(
+      API_ENDPOINTS.AUTH.VERIFY_RESET_CODE,
       payload,
       { skipAuth: true },
     );

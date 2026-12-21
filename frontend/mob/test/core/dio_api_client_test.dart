@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flutter_application_1/core/constants/api_endpoints.dart';
 import 'package:flutter_application_1/core/services/api_client.dart';
 import 'package:flutter_application_1/core/services/dio_api_client.dart';
 
@@ -36,12 +37,17 @@ void main() {
     return dio;
   }
 
-  ResponseBody jsonResponse(Map<String, dynamic> body, int statusCode) {
+  ResponseBody jsonResponse(
+    Map<String, dynamic> body,
+    int statusCode, {
+    Map<String, List<String>>? extraHeaders,
+  }) {
     return ResponseBody.fromString(
       jsonEncode(body),
       statusCode,
       headers: <String, List<String>>{
         Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+        ...?extraHeaders,
       },
     );
   }
@@ -108,12 +114,12 @@ void main() {
       );
     });
 
-    test('triggers onUnauthorized callback on HTTP 401', () async {
+    test('triggers onUnauthorized on protected 401 but not anonymous /api/auth/login 401', () async {
       var unauthorizedCalled = false;
       final adapter = _FakeHttpClientAdapter(
         (RequestOptions options) async => jsonResponse(<String, dynamic>{
-          'message': 'Token expired',
-          'code': 'SESSION_EXPIRED',
+          'detail': 'Invalid email or password.',
+          'title': 'Login failed',
         }, 401),
       );
       final client = DioApiClient(
@@ -124,74 +130,108 @@ void main() {
       );
 
       await expectLater(
-        () => client.get('/protected'),
+        () => client.post(ApiEndpoints.authLogin),
         throwsA(
-          isA<ApiException>()
-              .having(
-                (ApiException e) => e.type,
-                'type',
-                ApiErrorType.unauthorized,
-              )
-              .having((ApiException e) => e.statusCode, 'statusCode', 401)
-              .having(
-                (ApiException e) => e.errorCode,
-                'errorCode',
-                'SESSION_EXPIRED',
-              ),
+          isA<ApiException>().having(
+            (ApiException e) => e.type,
+            'type',
+            ApiErrorType.unauthorized,
+          ),
+        ),
+      );
+      expect(unauthorizedCalled, isFalse);
+
+      await expectLater(
+        () => client.get(ApiEndpoints.authMe),
+        throwsA(
+          isA<ApiException>().having(
+            (ApiException e) => e.statusCode,
+            'statusCode',
+            401,
+          ),
         ),
       );
       expect(unauthorizedCalled, isTrue);
     });
 
-    test(
-      'parses ASP.NET Core ValidationProblemDetails fieldErrors on 422',
-      () async {
-        final adapter = _FakeHttpClientAdapter(
-          (RequestOptions options) async => jsonResponse(<String, dynamic>{
-            'title': 'بيانات غير صحيحة',
-            'code': 'VALIDATION_ERROR',
-            'errors': <String, dynamic>{
-              'phoneNumber': <String>['رقم الهاتف مسجل بالفعل'],
-            },
-          }, 422),
-        );
-        final client = DioApiClient(dio: createDioWithAdapter(adapter));
+    test('parses ASP.NET Core ValidationProblemDetails fieldErrors on 400/422 and 409 conflict', () async {
+      final adapter = _FakeHttpClientAdapter(
+        (RequestOptions options) async => jsonResponse(<String, dynamic>{
+          'title': 'One or more validation errors occurred.',
+          'errors': <String, dynamic>{
+            'Email': <String>['Invalid email format.'],
+          },
+        }, 400),
+      );
+      final client = DioApiClient(dio: createDioWithAdapter(adapter));
 
-        await expectLater(
-          () => client.post('/register', body: <String, dynamic>{}),
-          throwsA(
-            isA<ApiException>()
-                .having(
-                  (ApiException e) => e.type,
-                  'type',
-                  ApiErrorType.validation,
-                )
-                .having((ApiException e) => e.statusCode, 'statusCode', 422)
-                .having(
-                  (ApiException e) => e.fieldErrors['phoneNumber'],
-                  'fieldErrors',
-                  <String>['رقم الهاتف مسجل بالفعل'],
-                ),
-          ),
-        );
-      },
-    );
+      await expectLater(
+        () => client.post('/register', body: <String, dynamic>{}),
+        throwsA(
+          isA<ApiException>()
+              .having(
+                (ApiException e) => e.type,
+                'type',
+                ApiErrorType.validation,
+              )
+              .having((ApiException e) => e.statusCode, 'statusCode', 400)
+              .having(
+                (ApiException e) => e.fieldErrors['Email'],
+                'fieldErrors',
+                <String>['Invalid email format.'],
+              ),
+        ),
+      );
 
-    test('maps 429 rateLimited and 500 server failures safely', () async {
+      final conflictAdapter = _FakeHttpClientAdapter(
+        (RequestOptions options) async => jsonResponse(<String, dynamic>{
+          'title': 'Email already exists',
+          'detail': 'An account with this email address already exists.',
+        }, 409),
+      );
+      final conflictClient = DioApiClient(
+        dio: createDioWithAdapter(conflictAdapter),
+      );
+
+      await expectLater(
+        () => conflictClient.post('/api/auth/register'),
+        throwsA(
+          isA<ApiException>()
+              .having((ApiException e) => e.type, 'type', ApiErrorType.conflict)
+              .having((ApiException e) => e.statusCode, 'statusCode', 409),
+        ),
+      );
+    });
+
+    test('maps 429 rateLimited with Retry-After header and 500 server failures safely', () async {
       final rateAdapter = _FakeHttpClientAdapter(
-        (RequestOptions options) async =>
-            jsonResponse(<String, dynamic>{'code': 'RATE_LIMITED'}, 429),
+        (RequestOptions options) async => jsonResponse(
+          <String, dynamic>{
+            'title': 'Too many requests',
+            'detail': 'Please wait 42 seconds before trying again.',
+          },
+          429,
+          extraHeaders: <String, List<String>>{
+            'Retry-After': <String>['42'],
+          },
+        ),
       );
       final rateClient = DioApiClient(dio: createDioWithAdapter(rateAdapter));
 
       await expectLater(
-        () => rateClient.post('/login'),
+        () => rateClient.post('/api/auth/resend-confirmation'),
         throwsA(
-          isA<ApiException>().having(
-            (ApiException e) => e.type,
-            'type',
-            ApiErrorType.rateLimited,
-          ),
+          isA<ApiException>()
+              .having(
+                (ApiException e) => e.type,
+                'type',
+                ApiErrorType.rateLimited,
+              )
+              .having(
+                (ApiException e) => e.retryAfterSeconds,
+                'retryAfterSeconds',
+                42,
+              ),
         ),
       );
 

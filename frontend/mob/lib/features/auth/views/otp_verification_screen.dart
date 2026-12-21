@@ -9,13 +9,14 @@ import 'package:flutter_application_1/core/utils/validators.dart';
 import 'package:flutter_application_1/core/widgets/curtain_transition.dart';
 import 'package:flutter_application_1/core/widgets/primary_button.dart';
 import 'package:flutter_application_1/features/auth/controllers/auth_controller.dart';
-import 'package:flutter_application_1/features/auth/models/auth_requests.dart';
+import 'package:flutter_application_1/features/auth/models/auth_error.dart';
 import 'package:flutter_application_1/features/auth/widgets/auth_failure_banner.dart';
 import 'package:flutter_application_1/features/auth/widgets/auth_header.dart';
 import 'package:flutter_application_1/features/auth/widgets/otp_code_input.dart';
 
-/// SMS OTP Verification screen with Creative Arch Header, 6 LTR boxes,
-/// countdown resend timer, Curtain Reveal, and Light / Warm Dark Mode support.
+/// Email OTP Confirmation screen aligned with `POST /api/auth/confirm-email`
+/// and `POST /api/auth/resend-confirmation`, featuring waving-box `Pinput`,
+/// Creative Arch Header, and Light / Warm Dark Mode support.
 class OtpVerificationScreen extends StatefulWidget {
   /// Creates an [OtpVerificationScreen].
   const OtpVerificationScreen({
@@ -42,9 +43,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     return '$minutes:$secs';
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit([String? codeOverride]) async {
+    final codeToVerify = codeOverride ?? _code;
+    if (widget.controller.state.isLoading) return;
     widget.controller.clearError();
-    final validationError = Validators.otpCode(_code);
+    final validationError = Validators.otpCode(codeToVerify);
     if (validationError != null) {
       setState(() {
         _localValidationError = validationError;
@@ -53,24 +56,29 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     }
 
     setState(() {
+      _code = codeToVerify;
       _localValidationError = null;
     });
 
-    final pending = widget.controller.state.pendingVerification;
-    final succeeded = await widget.controller.verifyOtp(_code);
-
-    if (!mounted || !succeeded || pending == null) return;
-
-    if (pending.purpose == OtpPurpose.passwordReset &&
-        widget.controller.state.canResetPassword) {
-      context.go(AppRoutes.resetPassword);
+    final succeeded = await widget.controller.verifyEmailOtp(codeToVerify);
+    if (!mounted) return;
+    if (!succeeded) {
+      final kind = widget.controller.state.failure?.kind;
+      if (kind == AuthErrorKind.otpInvalid ||
+          kind == AuthErrorKind.otpExpired) {
+        setState(() {
+          _code = '';
+        });
+        _otpInputKey.currentState?.clear();
+      }
       return;
     }
+    context.go(AppRoutes.login);
+  }
 
-    if (pending.purpose == OtpPurpose.registration &&
-        !widget.controller.state.isAuthenticated) {
-      context.go(AppRoutes.login);
-    }
+  void _handleCompleted(String value) {
+    _code = value;
+    _submit(value);
   }
 
   Future<void> _resend() async {
@@ -79,7 +87,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       _code = '';
     });
     _otpInputKey.currentState?.clear();
-    await widget.controller.resendOtp();
+    await widget.controller.resendConfirmationOtp();
   }
 
   void _handleBack() {
@@ -108,7 +116,9 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
         return PopScope(
           onPopInvokedWithResult: (bool didPop, Object? _) {
             if (didPop) {
-              widget.controller.cancelPendingOtp();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                widget.controller.cancelPendingOtp();
+              });
             }
           },
           child: Scaffold(
@@ -119,43 +129,45 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   AuthHeader(
-                    icon: Icons.verified_user_outlined,
+                    icon: Icons.mark_email_read_outlined,
                     stepLabel: 'خطوة 2 من 2',
-                    title: 'تأكيد رقم الهاتف (SMS)',
+                    title: 'تأكيد البريد الإلكتروني',
                     onBack: isLoading ? null : _handleBack,
                     onToggleTheme: widget.onToggleTheme,
-                    subtitleWidget: Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 6,
-                      runSpacing: 4,
+                    subtitleWidget: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'أرسلنا رمز تحقق مكون من ${AppConstants.otpLength} أرقام إلى الرقم',
+                          'أرسلنا رمز تحقق مكون من ${AppConstants.otpLength} أرقام إلى بريدك الإلكتروني:',
                           style: AppTextStyles.bodyMedium.copyWith(
                             color: colors.onPrimary.withValues(alpha: 0.9),
                           ),
                         ),
-                        if (pending != null)
+                        if (pending != null) ...[
+                          const SizedBox(height: 6),
                           Directionality(
                             textDirection: TextDirection.ltr,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
+                                horizontal: 10,
+                                vertical: 3,
                               ),
                               decoration: BoxDecoration(
                                 color: Colors.white.withValues(alpha: 0.16),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
-                                pending.phone,
-                                style: AppTextStyles.tabularNumber.copyWith(
+                                pending.email,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.caption.copyWith(
                                   fontWeight: FontWeight.w700,
                                   color: colors.onPrimary,
                                 ),
                               ),
                             ),
                           ),
+                        ],
                       ],
                     ),
                   ),
@@ -199,7 +211,9 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                                             _localValidationError != null,
                                         errorText: _localValidationError,
                                         onChanged: (String value) {
-                                          widget.controller.clearError();
+                                          if (value.isNotEmpty) {
+                                            widget.controller.clearError();
+                                          }
                                           setState(() {
                                             _code = value;
                                             if (_localValidationError != null) {
@@ -207,6 +221,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                                             }
                                           });
                                         },
+                                        onCompleted: _handleCompleted,
                                       ),
                                       const SizedBox(height: 16),
                                       Wrap(
@@ -254,7 +269,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                                             )
                                           else
                                             Text(
-                                              'انتهى وقت الرمز الحالي',
+                                              'يمكنك طلب رمز جديد الآن',
                                               key: const Key(
                                                 'otp_expired_hint',
                                               ),
@@ -290,7 +305,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                                       const SizedBox(height: 18),
                                       PrimaryButton(
                                         key: const Key('otp_submit_btn'),
-                                        label: 'تأكيد الرمز والمتابعة',
+                                        label: 'تأكيد البريد الإلكتروني',
                                         loadingLabel: 'جاري التحقق...',
                                         isLoading: isLoading,
                                         onPressed: _submit,

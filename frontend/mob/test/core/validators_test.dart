@@ -3,11 +3,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_application_1/core/utils/validators.dart';
 
 void main() {
-  group('Validators.normalizeDigits & normalizePhone', () {
+  group('Validators.normalizeDigits, normalizePhone & normalizeEmail', () {
     test('converts Arabic-Indic and Eastern Arabic numerals to ASCII', () {
       expect(Validators.normalizeDigits('٠١٠١٩٤٨٢٧٣١'), '01019482731');
       expect(Validators.normalizeDigits('۰۱۲۳۴۵۶۷۸۹'), '0123456789');
       expect(Validators.normalizePhone(' ٠١٠-١٩٤٨ ٢٧٣١ '), '01019482731');
+      expect(
+        Validators.normalizeEmail('  Ahmed.Hassan@Example.COM '),
+        'ahmed.hassan@example.com',
+      );
+    });
+  });
+
+  group('Validators.fullName & email', () {
+    test('validates full name required and <= 150 chars', () {
+      expect(Validators.fullName(''), 'يرجى إدخال الاسم الكامل');
+      expect(Validators.fullName('   '), 'يرجى إدخال الاسم الكامل');
+      expect(Validators.fullName('أحمد حسن'), isNull);
+      expect(Validators.fullName('a' * 151), isNotNull);
+    });
+
+    test('validates email format and required', () {
+      expect(Validators.email(''), 'يرجى إدخال البريد الإلكتروني');
+      expect(Validators.email('not-an-email'), 'يرجى إدخال بريد إلكتروني صحيح');
+      expect(Validators.email('ahmed@herafy.eg'), isNull);
     });
   });
 
@@ -48,15 +67,18 @@ void main() {
       expect(Validators.loginPassword('secret'), isNull);
     });
 
-    test('newPassword enforces >= 8 chars with letters and digits', () {
-      expect(Validators.newPassword(''), 'يرجى إدخال كلمة المرور');
-      expect(Validators.newPassword('abc1234'), isNotNull);
-      expect(Validators.newPassword('abcdefgh'), isNotNull);
-      expect(Validators.newPassword('12345678'), isNotNull);
-      expect(Validators.newPassword('Herafy12'), isNull);
-      expect(Validators.newPassword('حرفي12345'), isNull);
-      expect(Validators.newPassword('Herafy١٢'), isNull);
-    });
+    test(
+      'newPassword aligns with Backend Identity (>=8, upper, lower, digit)',
+      () {
+        expect(Validators.newPassword(''), 'يرجى إدخال كلمة المرور');
+        expect(Validators.newPassword('Abc1234'), isNotNull); // < 8
+        expect(Validators.newPassword('herafy123'), isNotNull); // no upper
+        expect(Validators.newPassword('HERAFY123'), isNotNull); // no lower
+        expect(Validators.newPassword('HerafyAbc'), isNotNull); // no digit
+        expect(Validators.newPassword('Herafy12'), isNull);
+        expect(Validators.newPassword('Herafy١٢'), isNull);
+      },
+    );
 
     test('confirmPassword checks exact match', () {
       expect(Validators.confirmPassword('', 'Herafy12'), isNotNull);

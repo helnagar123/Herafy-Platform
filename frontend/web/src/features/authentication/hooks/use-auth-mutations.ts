@@ -10,6 +10,7 @@ import type {
   RegisterRequestDto,
   ResendConfirmationRequestDto,
   ResetPasswordRequestDto,
+  VerifyResetCodeRequestDto,
 } from "../types/auth.types";
 
 export function useRegisterMutation() {
@@ -83,6 +84,13 @@ export function useForgotPasswordMutation() {
   return useMutation({
     mutationFn: (payload: ForgotPasswordRequestDto) =>
       authService.forgotPassword(payload),
+  });
+}
+
+export function useVerifyResetCodeMutation() {
+  return useMutation({
+    mutationFn: (payload: VerifyResetCodeRequestDto) =>
+      authService.verifyResetCode(payload),
   });
 }
 

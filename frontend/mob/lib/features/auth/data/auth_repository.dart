@@ -1,65 +1,85 @@
+import 'package:flutter_application_1/core/constants/api_endpoints.dart';
 import 'package:flutter_application_1/core/services/api_client.dart';
 import 'package:flutter_application_1/features/auth/models/auth_requests.dart';
 import 'package:flutter_application_1/features/auth/models/auth_session.dart';
+import 'package:flutter_application_1/features/auth/models/auth_user.dart';
 
-/// Explicit endpoint paths supplied once the Backend Auth API contract is published.
-///
-/// Kept injectable so zero backend paths are ever fabricated in frontend code.
+/// Explicit Backend Auth API endpoint paths matching `Herafy.API`.
 class AuthEndpointConfig {
   /// Creates an [AuthEndpointConfig].
   const AuthEndpointConfig({
     required this.loginPath,
+    required this.mePath,
     required this.registerPath,
-    required this.verifyOtpPath,
-    required this.resendOtpPath,
+    required this.confirmEmailPath,
+    required this.resendConfirmationPath,
     required this.forgotPasswordPath,
+    required this.verifyResetCodePath,
     required this.resetPasswordPath,
-    required this.logoutPath,
   });
 
+  /// Authoritative `Herafy.API` Module 1 endpoints verified against Backend controllers.
+  static const AuthEndpointConfig herafy = AuthEndpointConfig(
+    loginPath: ApiEndpoints.authLogin,
+    mePath: ApiEndpoints.authMe,
+    registerPath: ApiEndpoints.authRegister,
+    confirmEmailPath: ApiEndpoints.authConfirmEmail,
+    resendConfirmationPath: ApiEndpoints.authResendConfirmation,
+    forgotPasswordPath: ApiEndpoints.authForgotPassword,
+    verifyResetCodePath: ApiEndpoints.authVerifyResetCode,
+    resetPasswordPath: ApiEndpoints.authResetPassword,
+  );
+
   final String loginPath;
+  final String mePath;
   final String registerPath;
-  final String verifyOtpPath;
-  final String resendOtpPath;
+  final String confirmEmailPath;
+  final String resendConfirmationPath;
   final String forgotPasswordPath;
+  final String verifyResetCodePath;
   final String resetPasswordPath;
-  final String logoutPath;
 }
 
 /// Abstract authentication repository boundary isolating `AuthController` from
 /// backend transport and DTO details.
 abstract interface class AuthRepository {
-  /// Authenticates a user with Egyptian phone number and password.
-  Future<AuthOperationResult> login(LoginRequest request);
+  /// Authenticates a user with email and password (`POST /api/auth/login`).
+  Future<AuthSession> login(LoginRequest request);
 
-  /// Registers a new Client or Service Provider account and triggers SMS OTP.
-  Future<AuthOperationResult> register(RegisterRequest request);
+  /// Fetches the authenticated user's authoritative identity (`GET /api/auth/me`).
+  Future<AuthUser> getCurrentUser();
 
-  /// Verifies a 6-digit SMS OTP code for registration or password reset.
-  Future<AuthOperationResult> verifyOtp(OtpVerifyRequest request);
+  /// Registers a new `Customer` or `Craftsman` account (`POST /api/auth/register`).
+  Future<RegisterResponse> register(RegisterRequest request);
 
-  /// Requests a fresh SMS OTP code.
-  Future<void> resendOtp(ResendOtpRequest request);
+  /// Confirms a registered account's email with a 6-digit OTP (`POST /api/auth/confirm-email`).
+  Future<String> confirmEmail(ConfirmEmailRequest request);
 
-  /// Initiates the forgot-password SMS OTP challenge.
-  Future<void> requestPasswordReset(ForgotPasswordRequest request);
+  /// Resends the 6-digit email confirmation OTP (`POST /api/auth/resend-confirmation`).
+  Future<String> resendConfirmation(ResendConfirmationRequest request);
 
-  /// Submits a new password using the verified password-reset token.
-  Future<void> resetPassword(ResetPasswordRequest request);
+  /// Requests a 6-digit password reset email OTP (`POST /api/auth/forgot-password`).
+  Future<String> requestPasswordReset(ForgotPasswordRequest request);
 
-  /// Invalidates the current session on the backend, if supported.
-  Future<void> logout({String? refreshToken});
+  /// Verifies a 6-digit password reset OTP without consuming it
+  /// (`POST /api/auth/verify-reset-code`).
+  Future<String> verifyResetCode(VerifyResetCodeRequest request);
+
+  /// Verifies the reset OTP and sets a new password (`POST /api/auth/reset-password`).
+  Future<String> resetPassword(ResetPasswordRequest request);
 }
 
-/// Remote [AuthRepository] implementation backed by [ApiClient].
-///
-/// When [endpoints] is `null` (because the Backend Auth API contract has not
-/// been published yet), every call throws a clear [ApiException] with
-/// [ApiErrorType.notConfigured] instead of calling invented paths or faking
-/// backend success.
+/// Remote [AuthRepository] implementation backed by [ApiClient] and `Herafy.API`.
 class RemoteAuthRepository implements AuthRepository {
   /// Creates a [RemoteAuthRepository].
-  const RemoteAuthRepository({required this._apiClient, this._endpoints});
+  ///
+  /// Defaults to [AuthEndpointConfig.herafy] pointing to the verified `Herafy.API`
+  /// Module 1 endpoints. Pass `endpoints: null` explicitly only when testing
+  /// unconfigured boundary behavior.
+  const RemoteAuthRepository({
+    required this._apiClient,
+    this._endpoints = AuthEndpointConfig.herafy,
+  });
 
   final ApiClient _apiClient;
   final AuthEndpointConfig? _endpoints;
@@ -76,79 +96,79 @@ class RemoteAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<AuthOperationResult> login(LoginRequest request) async {
+  Future<AuthSession> login(LoginRequest request) async {
     final endpoints = _requireEndpoints();
     final json = await _apiClient.post(
       endpoints.loginPath,
       body: request.toJson(),
     );
-    return _parseAuthOperationResult(json);
+    return AuthSession.fromJson(json);
   }
 
   @override
-  Future<AuthOperationResult> register(RegisterRequest request) async {
+  Future<AuthUser> getCurrentUser() async {
+    final endpoints = _requireEndpoints();
+    final json = await _apiClient.get(endpoints.mePath);
+    return AuthUser.fromJson(json);
+  }
+
+  @override
+  Future<RegisterResponse> register(RegisterRequest request) async {
     final endpoints = _requireEndpoints();
     final json = await _apiClient.post(
       endpoints.registerPath,
       body: request.toJson(),
     );
-    return _parseAuthOperationResult(json, defaultRequiresOtp: true);
+    return RegisterResponse.fromJson(json);
   }
 
   @override
-  Future<AuthOperationResult> verifyOtp(OtpVerifyRequest request) async {
+  Future<String> confirmEmail(ConfirmEmailRequest request) async {
     final endpoints = _requireEndpoints();
     final json = await _apiClient.post(
-      endpoints.verifyOtpPath,
+      endpoints.confirmEmailPath,
       body: request.toJson(),
     );
-    return _parseAuthOperationResult(json);
+    return (json['message'] ?? '').toString();
   }
 
   @override
-  Future<void> resendOtp(ResendOtpRequest request) async {
+  Future<String> resendConfirmation(ResendConfirmationRequest request) async {
     final endpoints = _requireEndpoints();
-    await _apiClient.post(endpoints.resendOtpPath, body: request.toJson());
-  }
-
-  @override
-  Future<void> requestPasswordReset(ForgotPasswordRequest request) async {
-    final endpoints = _requireEndpoints();
-    await _apiClient.post(endpoints.forgotPasswordPath, body: request.toJson());
-  }
-
-  @override
-  Future<void> resetPassword(ResetPasswordRequest request) async {
-    final endpoints = _requireEndpoints();
-    await _apiClient.post(endpoints.resetPasswordPath, body: request.toJson());
-  }
-
-  @override
-  Future<void> logout({String? refreshToken}) async {
-    final config = _endpoints;
-    if (config == null) return;
-    await _apiClient.post(
-      config.logoutPath,
-      body: <String, dynamic>{'refreshToken': ?refreshToken},
+    final json = await _apiClient.post(
+      endpoints.resendConfirmationPath,
+      body: request.toJson(),
     );
+    return (json['message'] ?? '').toString();
   }
 
-  AuthOperationResult _parseAuthOperationResult(
-    Map<String, dynamic> json, {
-    bool defaultRequiresOtp = false,
-  }) {
-    final requiresOtp = json['requiresOtp'] as bool? ?? defaultRequiresOtp;
-    final resetToken = json['resetToken'] as String?;
-
-    AuthSession? session;
-    if (json['accessToken'] != null || json['token'] != null) {
-      session = AuthSession.fromJson(json);
-    }
-
-    return AuthOperationResult(
-      session: session,
-      requiresOtp: requiresOtp,
-      resetToken: resetToken,
+  @override
+  Future<String> requestPasswordReset(ForgotPasswordRequest request) async {
+    final endpoints = _requireEndpoints();
+    final json = await _apiClient.post(
+      endpoints.forgotPasswordPath,
+      body: request.toJson(),
     );
+    return (json['message'] ?? '').toString();
+  }
+
+  @override
+  Future<String> verifyResetCode(VerifyResetCodeRequest request) async {
+    final endpoints = _requireEndpoints();
+    final json = await _apiClient.post(
+      endpoints.verifyResetCodePath,
+      body: request.toJson(),
+    );
+    return (json['message'] ?? '').toString();
+  }
+
+  @override
+  Future<String> resetPassword(ResetPasswordRequest request) async {
+    final endpoints = _requireEndpoints();
+    final json = await _apiClient.post(
+      endpoints.resetPasswordPath,
+      body: request.toJson(),
+    );
+    return (json['message'] ?? '').toString();
   }
 }

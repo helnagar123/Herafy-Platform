@@ -1,162 +1,154 @@
-import 'package:flutter_application_1/features/auth/models/auth_session.dart';
 import 'package:flutter_application_1/features/auth/models/user_role.dart';
 
-/// Context indicating why an SMS OTP verification step was initiated.
-enum OtpPurpose {
-  registration,
-  passwordReset;
+/// Active email-confirmation OTP challenge tracked in [AuthState].
+class PendingEmailVerification {
+  /// Creates a [PendingEmailVerification].
+  const PendingEmailVerification({required this.email, this.role});
 
-  String toJson() => switch (this) {
-    OtpPurpose.registration => 'Registration',
-    OtpPurpose.passwordReset => 'PasswordReset',
-  };
-}
+  /// Normalized email address receiving the 6-digit confirmation OTP.
+  final String email;
 
-/// Active OTP verification challenge tracked in [AuthState].
-class PendingOtpVerification {
-  /// Creates a [PendingOtpVerification].
-  const PendingOtpVerification({
-    required this.phone,
-    required this.purpose,
-    this.role,
-  });
-
-  /// Normalized 11-digit Egyptian phone number receiving the SMS code.
-  final String phone;
-
-  /// Whether this OTP verifies a new account or a password reset.
-  final OtpPurpose purpose;
-
-  /// Selected top-level role when [purpose] is [OtpPurpose.registration].
+  /// Selected top-level role when initiated from registration.
   final UserRole? role;
 
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
-    return other is PendingOtpVerification &&
-        other.phone == phone &&
-        other.purpose == purpose &&
+    return other is PendingEmailVerification &&
+        other.email == email &&
         other.role == role;
   }
 
   @override
-  int get hashCode => Object.hash(phone, purpose, role);
+  int get hashCode => Object.hash(email, role);
 }
 
-/// Login request input (Egyptian phone + password).
+/// Login request input aligned with Backend `LoginRequest` (`POST /api/auth/login`).
 class LoginRequest {
   /// Creates a [LoginRequest].
-  const LoginRequest({required this.phone, required this.password});
+  const LoginRequest({required this.email, required this.password});
 
-  final String phone;
+  final String email;
   final String password;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'phoneNumber': phone,
+    'email': email,
     'password': password,
   };
 }
 
-/// Registration request input (Client or Service Provider + phone + password).
+/// Registration request input aligned with Backend `RegisterDto` (`POST /api/auth/register`).
 class RegisterRequest {
   /// Creates a [RegisterRequest].
   const RegisterRequest({
-    required this.role,
-    required this.phone,
+    required this.fullName,
+    required this.email,
+    required this.phoneNumber,
     required this.password,
+    required this.role,
   });
 
-  /// Must be [UserRole.client] or [UserRole.serviceProvider].
-  final UserRole role;
-  final String phone;
+  final String fullName;
+  final String email;
+  final String phoneNumber;
   final String password;
 
+  /// Must be [UserRole.client] (`Customer`) or [UserRole.serviceProvider] (`Craftsman`).
+  final UserRole role;
+
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'role': role.toJson(),
-    'phoneNumber': phone,
+    'fullName': fullName,
+    'email': email,
+    'phoneNumber': phoneNumber,
     'password': password,
+    'role': role.toBackendRole(),
   };
 }
 
-/// OTP verification submission input.
-class OtpVerifyRequest {
-  /// Creates an [OtpVerifyRequest].
-  const OtpVerifyRequest({
-    required this.phone,
-    required this.code,
-    required this.purpose,
-  });
+/// Response returned by `POST /api/auth/register` (`RegisterResponseDto`).
+class RegisterResponse {
+  /// Creates a [RegisterResponse].
+  const RegisterResponse({required this.message, required this.email});
 
-  final String phone;
+  factory RegisterResponse.fromJson(Map<String, dynamic> json) {
+    return RegisterResponse(
+      message: (json['message'] ?? '').toString(),
+      email: (json['email'] ?? '').toString(),
+    );
+  }
+
+  final String message;
+  final String email;
+}
+
+/// Email confirmation request aligned with Backend `ConfirmEmailDto` (`POST /api/auth/confirm-email`).
+class ConfirmEmailRequest {
+  /// Creates a [ConfirmEmailRequest].
+  const ConfirmEmailRequest({required this.email, required this.code});
+
+  final String email;
   final String code;
-  final OtpPurpose purpose;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'phoneNumber': phone,
-    'otpCode': code,
-    'purpose': purpose.toJson(),
+    'email': email,
+    'code': code,
   };
 }
 
-/// OTP resend request input.
-class ResendOtpRequest {
-  /// Creates a [ResendOtpRequest].
-  const ResendOtpRequest({required this.phone, required this.purpose});
+/// Confirmation code resend request aligned with Backend `ResendConfirmationDto`.
+class ResendConfirmationRequest {
+  /// Creates a [ResendConfirmationRequest].
+  const ResendConfirmationRequest({required this.email});
 
-  final String phone;
-  final OtpPurpose purpose;
+  final String email;
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
-    'phoneNumber': phone,
-    'purpose': purpose.toJson(),
-  };
+  Map<String, dynamic> toJson() => <String, dynamic>{'email': email};
 }
 
-/// Forgot password initiation input.
+/// Forgot password initiation input aligned with Backend `ForgotPasswordDto`.
 class ForgotPasswordRequest {
   /// Creates a [ForgotPasswordRequest].
-  const ForgotPasswordRequest({required this.phone});
+  const ForgotPasswordRequest({required this.email});
 
-  final String phone;
+  final String email;
 
-  Map<String, dynamic> toJson() => <String, dynamic>{'phoneNumber': phone};
+  Map<String, dynamic> toJson() => <String, dynamic>{'email': email};
 }
 
-/// Password reset submission input (after OTP verification).
+/// Password reset OTP pre-verification input aligned with Backend `VerifyResetCodeDto`
+/// (`POST /api/auth/verify-reset-code`).
+class VerifyResetCodeRequest {
+  /// Creates a [VerifyResetCodeRequest].
+  const VerifyResetCodeRequest({required this.email, required this.code});
+
+  final String email;
+  final String code;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'email': email,
+    'code': code,
+  };
+}
+
+/// Password reset submission aligned with Backend `ResetPasswordDto`.
 class ResetPasswordRequest {
   /// Creates a [ResetPasswordRequest].
   const ResetPasswordRequest({
-    required this.phone,
-    required this.resetToken,
+    required this.email,
+    required this.code,
     required this.newPassword,
+    required this.confirmPassword,
   });
 
-  final String phone;
-  final String resetToken;
+  final String email;
+  final String code;
   final String newPassword;
+  final String confirmPassword;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'phoneNumber': phone,
-    'resetToken': resetToken,
+    'email': email,
+    'code': code,
     'newPassword': newPassword,
+    'confirmPassword': confirmPassword,
   };
-}
-
-/// Result returned by repository authentication operations.
-class AuthOperationResult {
-  /// Creates an [AuthOperationResult].
-  const AuthOperationResult({
-    this.session,
-    this.requiresOtp = false,
-    this.resetToken,
-  });
-
-  /// Active session if authentication completed.
-  final AuthSession? session;
-
-  /// True when the backend requires SMS OTP confirmation before login completes.
-  final bool requiresOtp;
-
-  /// Short-lived token issued after password-reset OTP verification.
-  final String? resetToken;
 }

@@ -176,13 +176,19 @@ describe("Authentication UI Components (Backend Contract Aligned)", () => {
     ).toBeInTheDocument();
   });
 
-  it("ForgotPasswordFlow completes email -> OTP -> new password -> success", async () => {
+  it("ForgotPasswordFlow completes email -> verify-reset-code -> new password -> success", async () => {
     const user = userEvent.setup();
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({ message: "Reset request received." }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ message: "Reset code is valid." }),
           { status: 200, headers: { "content-type": "application/json" } },
         ),
       )
@@ -206,6 +212,13 @@ describe("Authentication UI Components (Backend Contract Aligned)", () => {
     await user.click(firstDigit);
     await user.keyboard("123456");
 
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain(
+      "/api/auth/verify-reset-code",
+    );
+
     const newPasswordInput = await screen.findByLabelText(/^كلمة المرور الجديدة/);
     await user.type(newPasswordInput, "StrongPass1");
     await user.type(
@@ -219,6 +232,51 @@ describe("Authentication UI Components (Backend Contract Aligned)", () => {
     expect(
       await screen.findByText("تم تغيير كلمة المرور بنجاح"),
     ).toBeInTheDocument();
+  });
+
+  it("ForgotPasswordFlow blocks invalid reset OTP via verify-reset-code and stays on step 2", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ message: "Reset request received." }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: 400,
+            title: "Invalid or expired reset code",
+            detail: "Invalid or expired reset code.",
+          }),
+          { status: 400, headers: { "content-type": "application/problem+json" } },
+        ),
+      );
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    renderWithProviders(<ForgotPasswordFlow />);
+
+    await user.type(
+      screen.getByLabelText(/^البريد الإلكتروني المسجل/),
+      "user@example.com",
+    );
+    await user.click(screen.getByRole("button", { name: "إرسال رمز التحقق" }));
+
+    const firstDigit = await screen.findByLabelText("الرقم 1 من 6");
+    await user.click(firstDigit);
+    await user.keyboard("999999");
+
+    expect(
+      await screen.findByText("رمز التحقق غير صحيح أو منتهي الصلاحية"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(/^كلمة المرور الجديدة/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /رمز التحقق/ }).className).toContain(
+      "animate-herafy-otp-shake",
+    );
   });
 
   it("DashboardShell renders role-specific navigation and handles logout", async () => {

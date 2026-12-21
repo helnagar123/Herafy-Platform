@@ -8,13 +8,14 @@ import 'package:flutter_application_1/core/services/logger_service.dart';
 /// Callback returning the active bearer access token, if any.
 typedef AccessTokenProvider = Future<String?> Function();
 
-/// Callback triggered whenever the backend returns HTTP 401 Unauthorized.
+/// Callback triggered whenever an authenticated request returns HTTP 401.
 typedef UnauthorizedCallback = Future<void> Function();
 
 /// Concrete [ApiClient] implementation backed by `dio`.
 ///
 /// Centralizes timeouts, JSON headers, bearer token attachment, 401 session
-/// expiry hooks, and safe error mapping without ever logging credentials or tokens.
+/// expiry hooks, 409 conflict & 429 `Retry-After` handling, and safe error
+/// mapping without ever logging credentials or tokens.
 class DioApiClient implements ApiClient {
   /// Creates a [DioApiClient].
   DioApiClient({
@@ -195,9 +196,15 @@ class DioApiClient implements ApiClient {
     final serverMessage = _extractMessage(payload);
     final errorCode = _extractErrorCode(payload);
     final fieldErrors = _extractFieldErrors(payload);
+    final retryAfterSeconds = _extractRetryAfter(error.response?.headers);
 
     if (statusCode == 401) {
-      await _onUnauthorized?.call();
+      final hadAuthHeader =
+          error.requestOptions.headers['Authorization'] != null ||
+          error.requestOptions.headers['authorization'] != null;
+      if (hadAuthHeader || path != ApiEndpoints.authLogin) {
+        await _onUnauthorized?.call();
+      }
       return ApiException(
         serverMessage ?? 'انتهت جلسة العمل أو بيانات الدخول غير صحيحة.',
         statusCode: 401,
@@ -217,12 +224,23 @@ class DioApiClient implements ApiClient {
       );
     }
 
+    if (statusCode == 409) {
+      return ApiException(
+        serverMessage ?? 'البيانات المدخلة مسجلة بالفعل.',
+        statusCode: 409,
+        type: ApiErrorType.conflict,
+        errorCode: errorCode,
+        fieldErrors: fieldErrors,
+      );
+    }
+
     if (statusCode == 429) {
       return ApiException(
         serverMessage ?? 'تجاوزت الحد المسموح للمحاولات. يرجى المحاولة لاحقاً.',
         statusCode: 429,
         type: ApiErrorType.rateLimited,
         errorCode: errorCode,
+        retryAfterSeconds: retryAfterSeconds,
       );
     }
 
@@ -256,8 +274,8 @@ class DioApiClient implements ApiClient {
 
   String? _extractMessage(Map<String, dynamic> payload) {
     final candidates = <dynamic>[
-      payload['message'],
       payload['detail'],
+      payload['message'],
       payload['title'],
       payload['error'],
     ];
@@ -270,13 +288,24 @@ class DioApiClient implements ApiClient {
   }
 
   String? _extractErrorCode(Map<String, dynamic> payload) {
-    final candidates = <dynamic>[payload['errorCode'], payload['code']];
+    final candidates = <dynamic>[
+      payload['errorCode'],
+      payload['code'],
+      payload['title'],
+    ];
     for (final candidate in candidates) {
       if (candidate is String && candidate.trim().isNotEmpty) {
         return candidate.trim();
       }
     }
     return null;
+  }
+
+  int? _extractRetryAfter(Headers? headers) {
+    final raw = headers?.value('retry-after') ?? headers?.value('Retry-After');
+    if (raw == null) return null;
+    final parsed = int.tryParse(raw.trim());
+    return (parsed != null && parsed > 0) ? parsed : null;
   }
 
   Map<String, List<String>> _extractFieldErrors(Map<String, dynamic> payload) {

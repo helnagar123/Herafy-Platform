@@ -40,3 +40,10 @@
 - [ui-verification.md](file:///w:/College%20-%20Materials/Graduated%20project/Herafy/Implementation/herafy-platform/agent-docs/backend-frontend-integration/web/authentication-authorization/ui-verification.md)
 - [bug-fixing.md](file:///w:/College%20-%20Materials/Graduated%20project/Herafy/Implementation/herafy-platform/agent-docs/backend-frontend-integration/web/authentication-authorization/bug-fixing.md)
 - [regression-testing.md](file:///w:/College%20-%20Materials/Graduated%20project/Herafy/Implementation/herafy-platform/agent-docs/backend-frontend-integration/web/authentication-authorization/regression-testing.md)
+
+---
+
+## 6. Post-Integration Addendum (2026-12-21 — Password Reset Only)
+- **Approved Cross-Layer Scope:** Added `POST /api/auth/verify-reset-code` in `Herafy.API` (`PasswordResetController`, `PasswordResetService`, `IOtpService.CheckAsync`, `VerifyResetCodeDto`) and resolved `BE-OBS-01` (OTP consumed only after Identity confirms password update).
+- **Web Password Reset Wiring:** Added `API_ENDPOINTS.AUTH.VERIFY_RESET_CODE`, `authService.verifyResetCode`, and `useVerifyResetCodeMutation`; updated `OtpVerificationCard` (`purpose === "password_reset"`) to validate the 6-digit OTP against `POST /api/auth/verify-reset-code` before transitioning `ForgotPasswordFlow` to Step 3 (`new_password`), blocking invalid/expired/locked-out codes on Step 2.
+- **Verification:** `npm run typecheck` (`0` errors), `npm run lint` (`0` errors), and `npm run test` (`21/21` Vitest tests passed, including new negative test confirming `400` blocks advancing to Step 3). No other Web auth flows were modified.

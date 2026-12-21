@@ -55,7 +55,7 @@ abstract final class AppRouter {
               CurtainTransitionPage<void>(
                 key: state.pageKey,
                 curtainLabel: 'تسجيل الدخول',
-                curtainSubtitle: 'بوابة الدخول برقم الهاتف المصري',
+                curtainSubtitle: 'بوابة الدخول بالبريد الإلكتروني',
                 child: LoginScreen(
                   controller: authController,
                   onToggleTheme: onToggleTheme,
@@ -80,7 +80,7 @@ abstract final class AppRouter {
           pageBuilder: (BuildContext context, GoRouterState state) =>
               CurtainTransitionPage<void>(
                 key: state.pageKey,
-                curtainLabel: 'تأكيد رقم الهاتف (SMS)',
+                curtainLabel: 'تأكيد البريد الإلكتروني',
                 curtainSubtitle: 'حماية حسابك عبر رمز التحقق',
                 curtainSeal: '✓',
                 child: OtpVerificationScreen(
@@ -136,6 +136,7 @@ abstract final class AppRouter {
               curtainLabel: 'مساحة العميل',
               curtainSubtitle: 'تصفح الخدمات وقارن عروض الأسعار',
               child: ClientShellScreen(
+                userEmail: user?.email ?? '',
                 userPhone: user?.phone ?? '',
                 userDisplayName: user?.displayName,
                 onLogout: authController.logout,
@@ -153,6 +154,7 @@ abstract final class AppRouter {
               curtainLabel: 'مساحة مقدم الخدمة',
               curtainSubtitle: 'استقبل الطلبات وقدّم عروضك',
               child: ProviderShellScreen(
+                userEmail: user?.email ?? '',
                 userPhone: user?.phone ?? '',
                 userDisplayName: user?.displayName,
                 onLogout: authController.logout,
@@ -203,6 +205,9 @@ abstract final class AppRouter {
     }
 
     if (location == AppRoutes.resetPassword) {
+      if (authState.passwordResetCompleted) {
+        return AppRoutes.resetPasswordSuccess;
+      }
       return authState.canResetPassword ? null : AppRoutes.login;
     }
 
