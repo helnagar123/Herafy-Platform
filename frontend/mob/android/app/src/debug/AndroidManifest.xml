@@ -4,4 +4,7 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Allow local HTTP (e.g. http://10.0.2.2:5094) strictly in debug builds
+         for Android emulator testing against local Herafy.API. -->
+    <application android:usesCleartextTraffic="true"/>
 </manifest>
