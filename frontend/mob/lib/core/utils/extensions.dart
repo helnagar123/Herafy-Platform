@@ -1,12 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Convenience extensions on [BuildContext] for theme, media query, and UI feedback.
+import 'package:flutter_application_1/core/theme/app_colors.dart';
+
+/// Convenience extensions on [BuildContext] for theme, colors, media query, and UI feedback.
 extension BuildContextExtensions on BuildContext {
   /// Shortcut to [Theme.of].
   ThemeData get theme => Theme.of(this);
 
   /// Shortcut to [ThemeData.colorScheme].
   ColorScheme get colorScheme => theme.colorScheme;
+
+  /// Shortcut to theme-aware Herafy semantic colors ([HerafyColors]).
+  HerafyColors get herafyColors =>
+      theme.extension<HerafyColors>() ?? HerafyColors.light;
+
+  /// Whether Warm Dark Mode is active in the current [Theme].
+  bool get isDarkMode => theme.brightness == Brightness.dark;
 
   /// Shortcut to [ThemeData.textTheme].
   TextTheme get textTheme => theme.textTheme;
@@ -21,12 +30,7 @@ extension BuildContextExtensions on BuildContext {
   }) {
     ScaffoldMessenger.of(this)
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          duration: duration,
-        ),
-      );
+      ..showSnackBar(SnackBar(content: Text(message), duration: duration));
   }
 }
 

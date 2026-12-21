@@ -1,12 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_application_1/core/services/storage_service.dart';
 import 'package:flutter_application_1/features/home/controllers/home_controller.dart';
 import 'package:flutter_application_1/features/home/models/home_state.dart';
 import 'package:flutter_application_1/main.dart';
 
 void main() {
-  group('HomeState', () {
+  group('HomeState (regression)', () {
     test('serializes and copies cleanly', () {
       const state = HomeState(counter: 3);
       final json = state.toJson();
@@ -16,7 +17,7 @@ void main() {
     });
   });
 
-  group('HomeController', () {
+  group('HomeController (regression)', () {
     test('increments and resets counter', () {
       final controller = HomeController();
       addTearDown(controller.dispose);
@@ -31,24 +32,18 @@ void main() {
     });
   });
 
-  testWidgets('Counter increments and resets smoke test', (
+  testWidgets('MyApp boots unauthenticated into Arabic RTL LoginScreen', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const MyApp());
+    await tester.pumpWidget(MyApp(storageService: InMemoryStorageService()));
+    await tester.pumpAndSettle();
 
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(find.text('تسجيل الدخول إلى حرفي'), findsOneWidget);
+    expect(find.text('تسجيل الدخول'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
-
-    await tester.tap(find.byIcon(Icons.refresh));
-    await tester.pump();
-
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    final directionality = Directionality.of(
+      tester.element(find.text('تسجيل الدخول إلى حرفي')),
+    );
+    expect(directionality, TextDirection.rtl);
   });
 }
